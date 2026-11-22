@@ -320,6 +320,20 @@ def test_clean_html_preserves_editorial_svg_and_article_links():
     assert 'src="/diagram.svg"' in cleaned
 
 
+@pytest.mark.parametrize("decorative_attribute", ['aria-hidden="true"', 'role="presentation"'])
+def test_clean_html_removes_nested_decorative_svg_and_preserves_editorial_svg(
+    decorative_attribute,
+):
+    html = (
+        f'<svg {decorative_attribute}><svg><title>Menu icon</title></svg></svg>'
+        '<svg role="img"><title>Cell structure</title></svg>'
+    )
+
+    cleaned, _ = clean_html_for_markdown(html)
+
+    assert cleaned == '<svg role="img"><title>Cell structure</title></svg>'
+
+
 def test_html_bridge_redirect_url_reads_substack_title_bridge():
     html = (
         '<head><noscript><meta http-equiv="refresh" '

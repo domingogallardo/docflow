@@ -403,6 +403,8 @@ def clean_html_for_markdown(
         if tag.parent is not None:
             tag.decompose()
     for svg in soup.find_all("svg"):
+        if svg.decomposed:
+            continue
         if svg.get("aria-hidden") == "true" or svg.get("role") == "presentation":
             svg.decompose()
 
