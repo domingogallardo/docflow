@@ -352,6 +352,10 @@ Before clipping, Docflow removes navigation, forms, sharing/bookmark/comment
 controls and decorative inline SVGs. This prevents interface icons from becoming
 oversized article illustrations or inflating word counts. Editorial SVG diagrams,
 photos, captions and videos remain available to the extractor.
+Docflow also removes reader discussion threads with recognizable HTML markup,
+including WordPress comment sections such as those on Eureka, before extracting
+the article. Editorial headings and sections are kept based on their markup,
+regardless of whether their text mentions comments.
 Duplicate `noscript` image fallbacks alongside responsive photos are removed
 before extraction, preventing two sizes of the same photo from appearing in the
 saved article. Images available only through a fallback are retained.

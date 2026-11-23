@@ -391,6 +391,17 @@ def clean_html_for_markdown(
     for tag in soup.find_all(("script", "template")):
         tag.decompose()
 
+    # Reader threads can be nested inside the publisher's article element.
+    # Match dedicated comment markup so editorial sections titled "Comments" survive.
+    comment_blocks = (
+        '.comments-area, .wp-block-comments, #disqus_thread, '
+        ':is(div, section)#comments:has(.comments-title, .comment-list, .commentlist, .comment-respond), '
+        ':is(ol, ul):is(.comment-list, .commentlist), .comment-respond'
+    )
+    for tag in soup.select(comment_blocks):
+        if not tag.decomposed:
+            tag.decompose()
+
     # UI icons lose their size constraints when the publisher's CSS is gone.
     # Remove their controls before Clipper serializes SVG into Markdown (where
     # path data can also masquerade as article words). Keep editorial SVGs.

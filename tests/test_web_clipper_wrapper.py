@@ -268,6 +268,62 @@ def test_clean_html_keeps_noscript_text_when_removing_duplicate_image():
     assert "Credit" in cleaned
 
 
+def test_clean_html_removes_reader_threads_and_preserves_editorial_comments():
+    html = """
+    <article>
+      <h1>Article title</h1>
+      <div class="entry-content">
+        <p>Opening paragraph.</p>
+        <section id="comments">
+          <h2>Comentarios</h2>
+          <p>Editorial remarks.</p>
+          <figure><img src="photo.jpg"><figcaption>Photo credit</figcaption></figure>
+        </section>
+        <p>Closing paragraph.</p>
+      </div>
+      <div class="comments-area">
+        <h2 class="comments-title">372 Comentarios</h2>
+        <ol class="comment-list">
+          <li><article><p>Reader comment.</p></article>
+            <ol><li><p>Reader reply.</p></li></ol>
+          </li>
+        </ol>
+        <div class="comment-respond">Leave a reply</div>
+      </div>
+    </article>
+    <div id="disqus_thread">Embedded discussion.</div>
+    """
+
+    cleaned, removed = clean_html_for_markdown(html)
+
+    assert removed == 0
+    assert '<section id="comments">' in cleaned
+    assert "<h2>Comentarios</h2>" in cleaned
+    assert "Editorial remarks." in cleaned
+    assert 'src="photo.jpg"' in cleaned
+    assert "<figcaption>Photo credit</figcaption>" in cleaned
+    assert "Closing paragraph." in cleaned
+    assert "372 Comentarios" not in cleaned
+    assert "Reader comment." not in cleaned
+    assert "Reader reply." not in cleaned
+    assert "Leave a reply" not in cleaned
+    assert "Embedded discussion." not in cleaned
+
+
+def test_clean_html_removes_classic_wordpress_thread_with_its_heading():
+    html = """
+    <article><p>Article text.</p></article>
+    <section id="comments">
+      <h2>Discussion</h2>
+      <ul class="commentlist"><li>Reader comment.</li></ul>
+    </section>
+    """
+
+    cleaned, _ = clean_html_for_markdown(html)
+
+    assert cleaned.strip() == "<article><p>Article text.</p></article>"
+
+
 def test_clean_html_removes_publisher_controls_before_svg_conversion():
     html = """
     <main>
