@@ -17,7 +17,7 @@ Podcast snippets are typically captured in [Snipd](https://www.snipd.com) and th
 - URL ingestion reads `BASE_DIR/Incoming/links.txt`, downloads articles as Markdown, and leaves failed URLs queued for retry.
 - Tweet ingestion also extracts the main external article link from each downloaded tweet/thread and queues it for the Web Clipper.
 - Image ingestion moves files into the yearly folder and, when `OPENAI_API_KEY` is configured, renames them with an AI-generated descriptive filename before rebuilding the gallery.
-- AI models: `gpt-6.1-terra` writes document summaries; `gpt-5-nano` handles
+- AI models: `gpt-6.1-terra` writes document summaries; `gpt-6-luna` handles
   language detection, Markdown titles, descriptive image filenames, and snip
   title casing. Existing titles, summaries, and image filenames are retained.
   Markdown titles start with a 512-token response budget, including reasoning.
@@ -159,7 +159,7 @@ External input files:
 - Drop local `.md`, `.pdf`, images, and other source files into `BASE_DIR/Incoming/`.
 - In Snipd exports, Docflow keeps the timestamped snip heading and removes the
   duplicate bold title above the summary.
-- Snipd snippet titles are converted to sentence case using `gpt-5-nano`,
+- Snipd snippet titles are converted to sentence case using `gpt-6-luna`,
   sending only the titles in one request per episode. Acronyms and proper names
   retain their capitalization. Only casing changes are accepted; failures leave
   the original titles intact. Headings and the snippet index use the same text,

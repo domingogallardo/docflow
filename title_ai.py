@@ -25,7 +25,7 @@ class TitleAIUpdater:
         num_words: int = 500,
         max_bytes_md: int = 1600,
         delay_seconds: float = 1.0,
-        model: str = "gpt-5-nano",
+        model: str = "gpt-6-luna",
         verbosity: str = "low",
     ) -> None:
         self.client = ai_client

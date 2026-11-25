@@ -39,7 +39,7 @@ class PodcastProcessor:
         # H1 headers for potential multiple episodes in a single file.
         self.h1_pattern = re.compile(r"^#\s+.+$", re.MULTILINE)
         self.summary_updater = SummaryAIUpdater(build_openai_client(cfg.OPENAI_KEY))
-        self.snip_title_ai = TitleAIUpdater(self.summary_updater.client, model="gpt-5-nano")
+        self.snip_title_ai = TitleAIUpdater(self.summary_updater.client)
     
     def process_podcasts(self) -> List[Path]:
         """Run the full podcasts processing pipeline."""

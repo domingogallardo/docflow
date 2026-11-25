@@ -21,7 +21,7 @@ def test_summary_ai_sends_terra_detail_prompt_and_medium_verbosity():
 
     meta, _ = split_front_matter(updated)
     assert meta["docflow_summary"] == "A workshop covers JavaScript, Gulp, Bower and npm."
-    assert [call["model"] for call in calls] == ["gpt-5-nano", "gpt-6.1-terra"]
+    assert [call["model"] for call in calls] == ["gpt-6-luna", "gpt-6.1-terra"]
     request = calls[1]
     assert request["text"] == {"verbosity": "medium"}
     assert request["reasoning"] == {"effort": "low"}
