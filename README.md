@@ -86,6 +86,7 @@ Podcast snippets are typically captured in [Snipd](https://www.snipd.com) and th
 - Highlight navigation on article pages when highlights exist (`Jump to highlight`, previous/next controls).
 - Article pages remember the last meaningful reading position and resume it on reopen unless the URL already targets an explicit hash/deep link.
 - PDF files open in the intranet PDF viewer and resume on the last saved page.
+- The Mi Mac shortcut opens `/resume`, which redirects to the most recent saved reading position. If none is available, it opens the Docflow home page.
 - PDF ingestion creates same-stem Markdown sidecars with `docflow_pdf_path`, so PDFs can carry reading metadata and participate in Reading order.
 
 ### Intranet API

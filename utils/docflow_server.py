@@ -2073,6 +2073,15 @@ def make_handler(app: DocflowApp, public_origin: str = ""):
             parsed = urlparse(self.path)
             path = parsed.path
 
+            if path == "/resume":
+                location = build_browse_index.latest_reading_url(app.base_dir) or "/index.html"
+                self.send_response(HTTPStatus.FOUND)
+                self.send_header("Location", location)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+
             if path == "/api/export-markdown":
                 try:
                     rel_path = _get_query_path(parsed)

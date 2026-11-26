@@ -17,6 +17,7 @@ import shutil
 import time
 import unicodedata
 from collections import Counter
+from collections.abc import Iterator
 from datetime import date, datetime, timedelta, timezone
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -1243,7 +1244,7 @@ def _read_json_object(path: Path) -> dict[str, object] | None:
     return payload if isinstance(payload, dict) else None
 
 
-def _history_entry_from_position(base_dir: Path, payload: dict[str, object]) -> tuple[float, dict[str, object]] | None:
+def _reading_position_document(base_dir: Path, payload: dict[str, object]) -> tuple[float, str, Path] | None:
     raw_path = payload.get("path")
     updated_at = str(payload.get("updated_at") or "").strip()
     updated_epoch = _iso_to_epoch(updated_at)
@@ -1258,6 +1259,14 @@ def _history_entry_from_position(base_dir: Path, payload: dict[str, object]) -> 
     if not abs_path.is_file() or not _is_visible_file_name(abs_path.name):
         return None
 
+    return updated_epoch, rel_path, abs_path
+
+
+def _history_entry_from_position(base_dir: Path, payload: dict[str, object]) -> tuple[float, dict[str, object]] | None:
+    document = _reading_position_document(base_dir, payload)
+    if document is None:
+        return None
+    updated_epoch, rel_path, abs_path = document
     return (
         updated_epoch,
         {
@@ -1266,23 +1275,33 @@ def _history_entry_from_position(base_dir: Path, payload: dict[str, object]) -> 
             "href": viewer_url_for_rel_path(rel_path),
             "folder": abs_path.parent.name,
             "path": rel_path,
-            "updated_at": updated_at,
+            "updated_at": str(payload.get("updated_at") or "").strip(),
             "progress": payload.get("progress"),
             "page": payload.get("page"),
         },
     )
 
 
-def collect_site_history_entries(base_dir: Path) -> list[dict[str, object]]:
-    history_root = reading_positions_state_root(base_dir)
-    if not history_root.is_dir():
-        return []
-
-    scanned: list[tuple[float, dict[str, object]]] = []
-    for state_path in history_root.rglob("*.json"):
+def _iter_reading_positions(base_dir: Path) -> Iterator[dict[str, object]]:
+    for state_path in reading_positions_state_root(base_dir).rglob("*.json"):
         payload = _read_json_object(state_path)
-        if payload is None:
-            continue
+        if payload is not None:
+            yield payload
+
+
+def latest_reading_url(base_dir: Path) -> str | None:
+    documents = (
+        (document[0], document[1])
+        for payload in _iter_reading_positions(base_dir)
+        if (document := _reading_position_document(base_dir, payload)) is not None
+    )
+    latest = max(documents, default=None)
+    return viewer_url_for_rel_path(latest[1]) if latest is not None else None
+
+
+def collect_site_history_entries(base_dir: Path) -> list[dict[str, object]]:
+    scanned: list[tuple[float, dict[str, object]]] = []
+    for payload in _iter_reading_positions(base_dir):
         history_entry = _history_entry_from_position(base_dir, payload)
         if history_entry is not None:
             scanned.append(history_entry)

@@ -1379,6 +1379,43 @@ def test_api_reading_position_roundtrip(tmp_path: Path):
         server.server_close()
 
 
+def test_resume_opens_the_latest_available_reading_position(tmp_path: Path):
+    base = tmp_path / "base"
+    article = "Posts/Posts 2026/Artículo #1.html"
+    pdf = "Pdfs/Notes.pdf"
+    for rel_path in (article, pdf):
+        target = base / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"Test document")
+
+    server, port = _start_server(base)
+    try:
+        status, _, headers = _get_with_headers(port, "/resume")
+        assert status == 302
+        assert headers["location"] == "/index.html"
+        assert headers["cache-control"] == "no-store"
+
+        save_reading_position_for_path(
+            base, article, {"updated_at": "2026-03-17T13:00:00+02:00", "scroll_y": 420}
+        )
+        save_reading_position_for_path(
+            base, pdf, {"updated_at": "2026-03-17T11:30:00Z", "page": 3, "page_count": 10}
+        )
+        status, _, headers = _get_with_headers(port, "/resume")
+        assert status == 302
+        assert headers["location"] == "/pdfs/view/Notes.pdf"
+        assert headers["cache-control"] == "no-store"
+
+        (base / pdf).unlink()
+        status, _, headers = _get_with_headers(port, "/resume")
+        assert status == 302
+        assert headers["location"] == "/posts/raw/Posts%202026/Art%C3%ADculo%20%231.html"
+        assert _get(port, headers["location"])[0] == 200
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_history_and_reading_position_state_responses_disable_cache(tmp_path: Path):
     base = tmp_path / "base"
     posts = base / "Posts" / "Posts 2026"
