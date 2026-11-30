@@ -685,6 +685,51 @@ class DocumentProcessor:
         """Process generic Markdown files."""
         return self._run_and_remember(self.markdown_processor.process_markdown)
 
+    def _saved_web_urls(self, urls: Sequence[str]) -> set[str]:
+        """Find redirected URLs with a staged clip or an archived post pair."""
+        history_urls = set(read_urls_from_file(self.processed_history))
+        archived_candidates = history_urls.intersection(urls)
+        pending_candidates = set(urls)
+        saved: set[str] = set()
+        for path in self.incoming.glob("clipper-*.md"):
+            original = self._clip_original_url(path)
+            if original in pending_candidates:
+                saved.add(original)
+
+        archived_candidates.difference_update(saved)
+        if archived_candidates:
+            for path in sorted((self.base_dir / "Posts").glob("Posts *"), reverse=True):
+                for post in path.glob("*.md"):
+                    original = self._clip_original_url(post)
+                    if original in archived_candidates and post.with_suffix(".html").is_file():
+                        saved.add(original)
+                        archived_candidates.remove(original)
+                        if not archived_candidates:
+                            return saved
+        return saved
+
+    @staticmethod
+    def _clip_original_url(path: Path) -> str:
+        try:
+            with path.open(encoding="utf-8") as stream:
+                first_line = stream.readline()
+                if first_line.strip() != "---":
+                    return ""
+                header = [first_line]
+                for line in stream:
+                    header.append(line)
+                    if line.strip() == "---":
+                        metadata, _ = U.split_front_matter("".join(header))
+                        original = metadata.get("docflow_original_url", "")
+                        if original and metadata.get("docflow_final_url") and any(
+                            body_line.strip() for body_line in stream
+                        ):
+                            return original
+                        break
+        except (OSError, UnicodeError):
+            return ""
+        return ""
+
     def process_web_urls(self) -> List[Path]:
         """Download article URLs from Incoming/links.txt as Markdown files."""
         urls = read_urls_from_file(self.links_file)
@@ -696,9 +741,15 @@ class DocumentProcessor:
         processed_urls: List[str] = []
         failures: List[Tuple[str, str]] = []
         tweet_article_sources = self._load_tweet_article_sources(self.tweet_article_sources)
+        saved_urls = self._saved_web_urls(urls)
 
-        print(f"🔗 Downloading {len(urls)} URL(s) as Markdown...")
+        print(f"🔗 Processing {len(urls)} web URL(s)...")
         for url in urls:
+            if url in saved_urls:
+                processed_urls.append(url)
+                print("✅ Redirected URL already saved")
+                continue
+
             try:
                 source_x_post_url = tweet_article_sources.get(url, "")
                 if source_x_post_url:

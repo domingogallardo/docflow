@@ -182,6 +182,7 @@ External input files:
   retained separately in `podcast_publish_date`.
 - URL queue: `BASE_DIR/Incoming/links.txt`
   - The `urls` step downloads each URL as Markdown into `Incoming/`.
+  - A repeated redirect link reuses its staged clip or its existing archived Markdown/HTML pair when the original URL matches exactly.
   - Successful URLs are removed from `links.txt` and recorded in `processed_history.txt`.
   - Failed URLs stay queued and append timestamped diagnostics to `links_failed.txt`.
   - The `tweets` step appends article links discovered in downloaded tweets so they can be clipped by the `urls` step.

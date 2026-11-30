@@ -2,6 +2,8 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from pipeline_manager import DocumentProcessor
 
 
@@ -129,3 +131,38 @@ def test_successful_retry_clears_only_its_previous_failures(tmp_path, monkeypatc
                         lambda *args, **kwargs: SimpleNamespace(output_path=output))
     processor.process_web_urls()
     assert processor.links_failed.read_text() == other_line
+
+
+@pytest.mark.parametrize("location", ["archived", "staged", "history-only", "missing-html"])
+def test_retry_of_redirected_url_reuses_only_an_existing_clip(tmp_path, monkeypatch, location):
+    processor, incoming = prepare_processor(tmp_path)
+    original = "https://newsletter.example/track?id=one&sig=123"
+    final = "https://newsletter.example/issues/one"
+    processor.links_file.write_text(f"{original}\n")
+    if location != "staged":
+        processor.processed_history.write_text(f"{original} - 2025-12-31 23:59:59\n")
+    if location != "history-only":
+        path = incoming / "clipper-one.md"
+        if location != "staged":
+            path = tmp_path / "Posts" / "Posts 2025" / "Issue one.md"
+            path.parent.mkdir(parents=True)
+            if location == "archived":
+                path.with_suffix(".html").write_text("<p>Archived clip</p>")
+        path.write_text(
+            f'---\nsource_url: {final}\ndocflow_final_url: {final}\n'
+            f'docflow_original_url: "{original}"\n---\nBody\n'
+        )
+    downloads = []
+    output = incoming / "clipper-new.md"
+
+    def fake_download(url, *, output_dir):
+        downloads.append(url)
+        return SimpleNamespace(output_path=output)
+
+    monkeypatch.setattr("pipeline_manager.download_url_to_markdown", fake_download)
+
+    reused = location in {"archived", "staged"}
+    assert processor.process_web_urls() == ([] if reused else [output])
+    assert downloads == ([] if reused else [original])
+    assert original not in processor.links_file.read_text()
+    assert original in processor.processed_history.read_text()
