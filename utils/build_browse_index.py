@@ -44,6 +44,7 @@ from utils.site_paths import (
 from utils.article_preview import preview_attributes, preview_head, summary_for_path
 from utils.highlight_store import highlight_status_for_path
 from utils.markdown_utils import split_front_matter
+from utils.post_topics import load_browse_topics
 from utils.reading_position_store import reading_positions_state_root
 from utils.site_state import load_done_state, load_reading_state
 
@@ -75,6 +76,8 @@ CONTENT_FILTER_CACHE_FILENAME = "content_filter_cache.json"
 CONTENT_FILTER_CACHE_VERSION = 1
 CONTENT_FILTER_ALGORITHM_VERSION = 1
 CONTENT_FILTER_VOCAB_FILENAME = "content_filter_vocab.json"
+OTHER_POST_TOPIC = "_other"
+POST_TOPIC_BUTTON_LIMIT = 6
 
 
 def content_filter_vocab_path(base_dir: Path) -> Path:
@@ -273,13 +276,16 @@ def _icon_for_filename(name: str) -> str:
     return ""
 
 
+def _browse_highlight_button() -> str:
+    return (
+        "<button type='button' class='dg-sort-toggle' data-dg-sort-toggle aria-pressed='false'>"
+        "Highlight: off</button>"
+    )
+
+
 def _browse_controls_html(filter_pool: list[str]) -> str:
     buttons = [
-        (
-            "<button type='button' class='dg-sort-toggle' data-dg-sort-toggle aria-pressed='false'>"
-            "Highlight: off"
-            "</button>"
-        )
+        _browse_highlight_button()
     ]
     buttons.append(
         "<span class='dg-content-filter-slot' "
@@ -291,6 +297,50 @@ def _browse_controls_html(filter_pool: list[str]) -> str:
         "aria-label='Random content filters' title='Random content filters'>🎲</button>"
     )
     buttons.append("<span class='dg-filter-summary' data-dg-filter-summary aria-live='polite'></span>")
+    return "".join(buttons)
+
+
+def _post_topic_controls(
+    entries: list[BrowseEntry], labels: dict[str, str], *, random_post: bool
+) -> str:
+    if not any(not entry.is_dir for entry in entries):
+        return ""
+    topics = {topic for entry in entries for topic in entry.filter_terms}
+    buttons = [_browse_highlight_button()]
+    topic_slots = POST_TOPIC_BUTTON_LIMIT - int(OTHER_POST_TOPIC in topics)
+    catalog_count = 0
+    labels = {**labels, OTHER_POST_TOPIC: "Otros"}
+    for topic, label in labels.items():
+        if topic in topics:
+            name = html.escape(topic, quote=True)
+            attributes = ""
+            if topic != OTHER_POST_TOPIC:
+                catalog_count += 1
+                attributes = " data-dg-post-topic"
+                if catalog_count > topic_slots:
+                    attributes += " hidden"
+            buttons.append(
+                "<button type='button' class='dg-content-filter' aria-pressed='false' "
+                f"data-dg-content-filter='post-{name}' data-dg-filter-terms='{name}'{attributes}>"
+                f"{html.escape(label)}</button>"
+            )
+    if catalog_count > topic_slots:
+        buttons.insert(
+            1,
+            "<button type='button' class='dg-content-filter' data-dg-all-post-topics "
+            "aria-pressed='false'>Todos los temas</button>",
+        )
+        buttons.append(
+            f"<button type='button' class='dg-content-filter' data-dg-shuffle-post-topics='{topic_slots}' "
+            "aria-label='Sortear temas' title='Sortear temas'>🎲 Temas</button>"
+        )
+    if random_post:
+        buttons.append(
+            "<button type='button' class='dg-content-filter' data-dg-random-post "
+            "aria-label='Abrir un artículo al azar' title='Abrir un artículo al azar'>🎲 Artículo</button>"
+        )
+    if topics:
+        buttons.append("<span class='dg-filter-summary' data-dg-filter-summary aria-live='polite'></span>")
     return "".join(buttons)
 
 
@@ -332,14 +382,9 @@ def _cached_filter_data_for_path(
     path: Path,
     rel_path: str,
     source_cache: dict[str, object] | None,
-    *,
-    include_post_epoch: bool,
-) -> tuple[str, float | None]:
+) -> str:
     if source_cache is None:
-        return (
-            _filter_text_for_path(path),
-            _post_effective_date_epoch(path) if include_post_epoch else None,
-        )
+        return _filter_text_for_path(path)
 
     signature = _filter_source_signature(path)
     cached = source_cache.get(rel_path)
@@ -347,19 +392,15 @@ def _cached_filter_data_for_path(
         raw_signature = cached.get("signature")
         cached_text = cached.get("filter_text")
         expected_signature = list(signature) if signature is not None else None
-        has_cached_epoch = not include_post_epoch or "post_epoch" in cached
-        if raw_signature == expected_signature and isinstance(cached_text, str) and has_cached_epoch:
-            cached_epoch = cached.get("post_epoch")
-            return cached_text, cached_epoch if isinstance(cached_epoch, (int, float)) else None
+        if raw_signature == expected_signature and isinstance(cached_text, str):
+            return cached_text
 
     filter_text = _filter_text_for_path(path)
-    post_epoch = _post_effective_date_epoch(path) if include_post_epoch else None
     source_cache[rel_path] = {
         "signature": list(signature) if signature is not None else None,
         "filter_text": filter_text,
-        "post_epoch": post_epoch,
     }
-    return filter_text, post_epoch
+    return filter_text
 
 
 def _normalize_filter_term(value: str) -> str:
@@ -1661,17 +1702,14 @@ def _scan_directory(
                 display_mtime = st.st_mtime
                 effective_mtime = display_mtime
                 temporal_epoch = effective_mtime
-                filter_text, cached_post_epoch = _cached_filter_data_for_path(
-                    abs_path,
-                    rel,
-                    filter_source_cache,
-                    include_post_epoch=category == "posts",
-                )
+                filter_text = ""
                 if category == "posts":
-                    post_epoch = cached_post_epoch
+                    post_epoch = _post_effective_date_epoch(abs_path)
                     if post_epoch is not None:
                         effective_mtime = post_epoch
                     temporal_epoch = post_epoch
+                else:
+                    filter_text = _cached_filter_data_for_path(abs_path, rel, filter_source_cache)
                 highlighted, highlight_last_epoch = _highlight_status(base_dir, rel)
                 entries.append(
                     BrowseEntry(
@@ -1717,7 +1755,7 @@ def _write_category_directory_page(
 
     display_path = _display_path_for_category_dir(category, rel_dir)
     filter_source_cache: dict[str, object] | None = None
-    if content_filter_cache is not None:
+    if category != "posts" and content_filter_cache is not None:
         pages = _content_filter_cache_pages(content_filter_cache)
         page_cache = pages.get(display_path)
         if not isinstance(page_cache, dict):
@@ -1754,6 +1792,19 @@ def _write_category_directory_page(
         reading_items=reading_items,
         done_items=done_items,
     )
+    controls_html = None
+    if category == "posts":
+        labels = {}
+        if rel_dir == Path("Posts 2026"):
+            labels, topics_by_path = load_browse_topics(base_dir)
+            entries = [
+                replace(entry, filter_terms=topics_by_path[entry.rel_path] or (OTHER_POST_TOPIC,))
+                if entry.rel_path in topics_by_path else entry
+                for entry in entries
+            ]
+        controls_html = _post_topic_controls(
+            entries, labels, random_post=_temporal_group_year(category, rel_dir) is not None,
+        )
     entry_sections = _temporal_sections_for_category_year(
         category=category,
         rel_dir=rel_dir,
@@ -1764,6 +1815,7 @@ def _write_category_directory_page(
         display_path=display_path,
         entries=entries,
         parent_href="../",
+        controls_html=controls_html,
         entry_sections=entry_sections,
         content_filter_cache=content_filter_cache,
     )
@@ -2147,12 +2199,20 @@ def ensure_assets(base_dir: Path) -> None:
     } catch (error) {}
   }
 
-  function contentFilterPreferenceKey() {
-    return contentFilterPreferencePrefix + window.location.pathname;
+  function filterDirectoryPath() {
+    const path = window.location.pathname;
+    const directory = path.endsWith('/index.html') ? path.slice(0, -'index.html'.length) : path;
+    return directory.endsWith('/') ? directory : directory + '/';
+  }
+
+  function contentFilterPreferenceKeys() {
+    const canonical = filterDirectoryPath();
+    return [canonical, canonical + 'index.html', canonical.slice(0, -1)]
+      .map((variant) => contentFilterPreferencePrefix + variant);
   }
 
   function contentFilterSampleKey() {
-    return contentFilterSamplePrefix + window.location.pathname;
+    return contentFilterSamplePrefix + filterDirectoryPath();
   }
 
   function listScrollPositionKey() {
@@ -2231,7 +2291,9 @@ def ensure_assets(base_dir: Path) -> None:
 
   function loadContentFilterPreference() {
     try {
-      const payload = JSON.parse(window.sessionStorage.getItem(contentFilterPreferenceKey()) || 'null');
+      const saved = contentFilterPreferenceKeys()
+        .map((key) => window.sessionStorage.getItem(key)).find(Boolean);
+      const payload = JSON.parse(saved || 'null');
       return payload && typeof payload.terms === 'string' ? payload.terms : '';
     } catch (error) {
       return '';
@@ -2240,10 +2302,12 @@ def ensure_assets(base_dir: Path) -> None:
 
   function saveContentFilterPreference(terms) {
     try {
+      const [key, ...aliases] = contentFilterPreferenceKeys();
+      aliases.forEach((alias) => window.sessionStorage.removeItem(alias));
       if (terms) {
-        window.sessionStorage.setItem(contentFilterPreferenceKey(), JSON.stringify({ terms }));
+        window.sessionStorage.setItem(key, JSON.stringify({ terms }));
       } else {
-        window.sessionStorage.removeItem(contentFilterPreferenceKey());
+        window.sessionStorage.removeItem(key);
       }
     } catch (error) {}
   }
@@ -2443,6 +2507,8 @@ def ensure_assets(base_dir: Path) -> None:
     const lists = Array.from(document.querySelectorAll('ul.dg-index, ul.dg-done-list, ul.dg-reading-list'));
     const filterSlot = document.querySelector('[data-dg-content-filter-pool]');
     const randomFiltersButton = document.querySelector('[data-dg-content-filter-random]');
+    const shufflePostTopicsButton = document.querySelector('[data-dg-shuffle-post-topics]');
+    const randomPostButton = document.querySelector('[data-dg-random-post]');
     const reuseStoredSample = true;
     const savedFilterTerms = loadContentFilterPreference();
     renderSuggestedFilters(filterSlot, savedFilterTerms, reuseStoredSample);
@@ -2468,12 +2534,14 @@ def ensure_assets(base_dir: Path) -> None:
 
     let highlightsFirst = loadHighlightPreference();
     let activeFilterKey = '';
+    const randomPostCandidates = [];
 
     if (groups.length === 0) {
       syncToggleState(toggle, highlightsFirst);
       toggle.setAttribute('disabled', '');
       filterButtons.forEach((button) => button.setAttribute('disabled', ''));
       if (randomFiltersButton) randomFiltersButton.setAttribute('disabled', '');
+      if (randomPostButton) randomPostButton.disabled = true;
       scheduleListScrollRestore();
       return;
     }
@@ -2502,6 +2570,7 @@ def ensure_assets(base_dir: Path) -> None:
         (button) => button.getAttribute('data-dg-content-filter') === activeFilterKey
       );
       const terms = activeButton ? termsForFilter(activeButton) : [];
+      randomPostCandidates.length = 0;
       let visibleCount = 0;
       let totalCount = 0;
 
@@ -2514,6 +2583,7 @@ def ensure_assets(base_dir: Path) -> None:
           if (isVisible) {
             visibleCount += 1;
             groupVisible += 1;
+            if (randomPostButton) randomPostCandidates.push(node);
           }
         }
         const hideGroup = terms.length > 0 && groupVisible === 0;
@@ -2522,6 +2592,14 @@ def ensure_assets(base_dir: Path) -> None:
       }
 
       syncFilterState();
+      if (randomPostButton) {
+        const label = activeButton
+          ? `Abrir un artículo al azar · ${activeButton.textContent}`
+          : 'Abrir un artículo al azar';
+        randomPostButton.disabled = randomPostCandidates.length === 0;
+        randomPostButton.title = label;
+        randomPostButton.setAttribute('aria-label', label);
+      }
       if (filterSummary) {
         filterSummary.textContent = terms.length > 0 ? `${visibleCount}/${totalCount} matches` : '';
       }
@@ -2558,6 +2636,68 @@ def ensure_assets(base_dir: Path) -> None:
     }
 
     bindFilterButtons();
+
+    if (shufflePostTopicsButton) {
+      const allPostTopicsButton = document.querySelector('[data-dg-all-post-topics]');
+      const topicButtons = filterButtons.filter((button) => button.hasAttribute('data-dg-post-topic'));
+      const topicKeys = topicButtons.map((button) => button.dataset.dgContentFilter);
+      const limit = Number(shufflePostTopicsButton.dataset.dgShufflePostTopics);
+      const viewKey = 'docflow.post-topics-view.' + filterDirectoryPath();
+      let showAll = false;
+      try {
+        showAll = window.sessionStorage.getItem(viewKey) === 'all';
+      } catch (error) {}
+
+      function showPostTopics(shuffle) {
+        const selected = new Set(topicKeys.includes(activeFilterKey) ? [activeFilterKey] : []);
+        if (shuffle) {
+          const previous = topicButtons.filter((button) => !button.hidden)
+            .map((button) => button.dataset.dgContentFilter);
+          const unseen = topicKeys.filter((key) => !previous.includes(key) && !selected.has(key));
+          shuffledSample(unseen, 1).forEach((key) => selected.add(key));
+        } else {
+          loadContentFilterSample().filter((key) => topicKeys.includes(key) && !selected.has(key))
+            .slice(0, limit - selected.size).forEach((key) => selected.add(key));
+        }
+        const available = topicKeys.filter((key) => !selected.has(key));
+        shuffledSample(available, limit - selected.size).forEach((key) => selected.add(key));
+        topicButtons.forEach((button) => { button.hidden = !selected.has(button.dataset.dgContentFilter); });
+        saveContentFilterSample([...selected]);
+      }
+
+      function renderTopicView() {
+        allPostTopicsButton.setAttribute('aria-pressed', String(showAll));
+        allPostTopicsButton.classList.toggle('is-active', showAll);
+        shufflePostTopicsButton.disabled = showAll;
+        if (showAll) {
+          topicButtons.forEach((button) => { button.hidden = false; });
+        } else {
+          showPostTopics(false);
+        }
+      }
+
+      allPostTopicsButton.addEventListener('click', () => {
+        showAll = !showAll;
+        try {
+          if (showAll) window.sessionStorage.setItem(viewKey, 'all');
+          else window.sessionStorage.removeItem(viewKey);
+        } catch (error) {}
+        renderTopicView();
+      });
+      shufflePostTopicsButton.addEventListener('click', () => {
+        if (!showAll) showPostTopics(true);
+      });
+      renderTopicView();
+    }
+
+    if (randomPostButton) {
+      randomPostButton.addEventListener('click', () => {
+        if (randomPostCandidates.length === 0) return;
+        const post = randomPostCandidates[Math.floor(Math.random() * randomPostCandidates.length)];
+        const link = post.querySelector('a[href]');
+        if (link) window.location.assign(link.href);
+      });
+    }
 
     if (randomFiltersButton) {
       randomFiltersButton.addEventListener('click', () => {

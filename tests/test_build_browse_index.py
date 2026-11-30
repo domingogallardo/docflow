@@ -165,11 +165,11 @@ def test_build_browse_site_generates_indexes_and_actions(tmp_path: Path):
     assert "function installListScrollPersistence()" in browse_sort_content
     assert "window.addEventListener('pagehide', saveListScrollPosition)" in browse_sort_content
     assert "scheduleListScrollRestore()" in browse_sort_content
-    assert "contentFilterPreferencePrefix + window.location.pathname" in browse_sort_content
-    assert "contentFilterSamplePrefix + window.location.pathname" in browse_sort_content
+    assert "contentFilterPreferencePrefix + variant" in browse_sort_content
+    assert "contentFilterSamplePrefix + filterDirectoryPath()" in browse_sort_content
     assert "listScrollPositionPrefix + window.location.pathname" in browse_sort_content
-    assert "window.sessionStorage.getItem(contentFilterPreferenceKey())" in browse_sort_content
-    assert "window.sessionStorage.setItem(contentFilterPreferenceKey(), JSON.stringify({ terms }))" in browse_sort_content
+    assert "window.sessionStorage.getItem(key)" in browse_sort_content
+    assert "window.sessionStorage.setItem(key, JSON.stringify({ terms }))" in browse_sort_content
     assert "window.sessionStorage.getItem(contentFilterSampleKey())" in browse_sort_content
     assert "window.sessionStorage.setItem(contentFilterSampleKey(), JSON.stringify(sample))" in browse_sort_content
     assert "window.sessionStorage.setItem(" in browse_sort_content
@@ -197,22 +197,17 @@ def test_build_browse_site_generates_indexes_and_actions(tmp_path: Path):
     assert "data-dg-sort-toggle" in content
     assert "Highlight: off" in content
     assert "<div class='dg-legend'>🟡 highlight</div>" not in content
-    assert "data-dg-content-filter-pool=" in content
-    assert "data-dg-content-filter-count='7'" in content
-    assert "data-dg-content-filter-random" in content
-    assert "Random content filters" in content
-    assert "data-dg-filter-text" not in content
+    assert "data-dg-content-filter-pool=" not in content
+    assert "data-dg-content-filter-random" not in content
+    assert "data-dg-content-filter=" not in content
     assert 'data-dg-summary="AI math note about Python and Spain."' in content
-    assert "data-dg-filter-terms='" in content
-    assert "python" in content
-    assert "spain" in content
-    assert "data-dg-filter-summary" in content
+    assert "data-dg-filter-summary" not in content
     assert "data-dg-sortable='1'" in content
     assert "data-dg-working" not in content
     assert "data-dg-done" not in content
     assert "data-dg-highlighted='1'" in content
     assert f"data-dg-highlight-last='{highlight_store.latest_highlight_epoch(saved_highlights):.6f}'" in content
-    assert "<script src='/assets/browse-sort.js?v=20261104-link-colors' defer></script>" in content
+    assert "<script src='/assets/browse-sort.js?v=20261130-all-topics' defer></script>" in content
     assert 'data-api-action="to-reading"' not in content
     assert '/posts/raw/Posts%202026/doc.html' in content
 
@@ -583,10 +578,10 @@ def test_content_filter_pool_discards_terms_without_real_matches():
 
 def test_build_browse_site_reuses_content_filter_cache(tmp_path: Path, monkeypatch):
     base = tmp_path / "base"
-    posts = base / "Posts" / "Posts 2026"
-    posts.mkdir(parents=True)
+    podcasts = base / "Podcasts" / "Podcasts 2026"
+    podcasts.mkdir(parents=True)
     for index in range(5):
-        html = posts / f"doc-{index}.html"
+        html = podcasts / f"doc-{index}.html"
         html.write_text(f"<html><body>Doc {index}</body></html>", encoding="utf-8")
         summary = "semantic retrieval cluster" if index < 2 else f"distinct marker {index}"
         html.with_suffix(".md").write_text(
@@ -607,11 +602,11 @@ def test_build_browse_site_reuses_content_filter_cache(tmp_path: Path, monkeypat
 
 def test_build_browse_site_invalidates_content_filter_cache_when_text_changes(tmp_path: Path, monkeypatch):
     base = tmp_path / "base"
-    posts = base / "Posts" / "Posts 2026"
-    posts.mkdir(parents=True)
+    podcasts = base / "Podcasts" / "Podcasts 2026"
+    podcasts.mkdir(parents=True)
     docs = []
     for index in range(5):
-        html = posts / f"doc-{index}.html"
+        html = podcasts / f"doc-{index}.html"
         docs.append(html)
         html.write_text(f"<html><body>Doc {index}</body></html>", encoding="utf-8")
         html.with_suffix(".md").write_text(
@@ -641,10 +636,10 @@ def test_build_browse_site_invalidates_content_filter_cache_when_text_changes(tm
 
 def test_rebuild_browse_for_path_reuses_content_filter_cache(tmp_path: Path, monkeypatch):
     base = tmp_path / "base"
-    posts = base / "Posts" / "Posts 2026"
-    posts.mkdir(parents=True)
+    podcasts = base / "Podcasts" / "Podcasts 2026"
+    podcasts.mkdir(parents=True)
     for index in range(5):
-        html = posts / f"doc-{index}.html"
+        html = podcasts / f"doc-{index}.html"
         html.write_text(f"<html><body>Doc {index}</body></html>", encoding="utf-8")
         summary = "semantic retrieval cluster" if index < 2 else f"distinct marker {index}"
         html.with_suffix(".md").write_text(
@@ -659,17 +654,17 @@ def test_rebuild_browse_for_path_reuses_content_filter_cache(tmp_path: Path, mon
 
     monkeypatch.setattr(build_browse_index, "_content_filter_pool", fail_pool)
 
-    result = build_browse_index.rebuild_browse_for_path(base, "Posts/Posts 2026/doc-0.html")
+    result = build_browse_index.rebuild_browse_for_path(base, "Podcasts/Podcasts 2026/doc-0.html")
 
     assert result["mode"] == "partial"
-    assert "/browse/posts/Posts 2026/" in result["updated"]
+    assert "/browse/podcasts/Podcasts 2026/" in result["updated"]
 
 
 def test_rebuild_browse_for_path_reuses_cached_filter_source_text(tmp_path: Path, monkeypatch):
     base = tmp_path / "base"
-    posts = base / "Posts" / "Posts 2026"
-    posts.mkdir(parents=True)
-    html = posts / "doc.html"
+    podcasts = base / "Podcasts" / "Podcasts 2026"
+    podcasts.mkdir(parents=True)
+    html = podcasts / "doc.html"
     html.write_text("<html><body>Doc</body></html>", encoding="utf-8")
     html.with_suffix(".md").write_text(
         "---\ndocflow_summary: cached semantic summary\n---\n\n# Doc\n",
@@ -682,18 +677,18 @@ def test_rebuild_browse_for_path_reuses_cached_filter_source_text(tmp_path: Path
 
     monkeypatch.setattr(build_browse_index, "_filter_text_for_path", fail_filter_text)
 
-    result = build_browse_index.rebuild_browse_for_path(base, "Posts/Posts 2026/doc.html")
+    result = build_browse_index.rebuild_browse_for_path(base, "Podcasts/Podcasts 2026/doc.html")
 
     assert result["mode"] == "partial"
 
 
 def test_rebuild_browse_for_deleted_path_reuses_content_filter_cache(tmp_path: Path, monkeypatch):
     base = tmp_path / "base"
-    posts = base / "Posts" / "Posts 2026"
-    posts.mkdir(parents=True)
+    podcasts = base / "Podcasts" / "Podcasts 2026"
+    podcasts.mkdir(parents=True)
     docs = []
     for index in range(5):
-        html = posts / f"doc-{index}.html"
+        html = podcasts / f"doc-{index}.html"
         docs.append(html)
         html.write_text(f"<html><body>Doc {index}</body></html>", encoding="utf-8")
         html.with_suffix(".md").write_text(
@@ -710,20 +705,20 @@ def test_rebuild_browse_for_deleted_path_reuses_content_filter_cache(tmp_path: P
 
     monkeypatch.setattr(build_browse_index, "_content_filter_pool", fail_pool)
 
-    result = build_browse_index.rebuild_browse_for_path(base, "Posts/Posts 2026/doc-0.html")
+    result = build_browse_index.rebuild_browse_for_path(base, "Podcasts/Podcasts 2026/doc-0.html")
 
     assert result["mode"] == "partial"
-    year_page = base / "_site" / "browse" / "posts" / "Posts 2026" / "index.html"
+    year_page = base / "_site" / "browse" / "podcasts" / "Podcasts 2026" / "index.html"
     assert "doc-0.html" not in year_page.read_text(encoding="utf-8")
 
 
 def test_rebuild_browse_for_deleted_path_reuses_legacy_content_filter_cache(tmp_path: Path, monkeypatch):
     base = tmp_path / "base"
-    posts = base / "Posts" / "Posts 2026"
-    posts.mkdir(parents=True)
+    podcasts = base / "Podcasts" / "Podcasts 2026"
+    podcasts.mkdir(parents=True)
     docs = []
     for index in range(3):
-        html = posts / f"doc-{index}.html"
+        html = podcasts / f"doc-{index}.html"
         docs.append(html)
         html.write_text(f"<html><body>Doc {index}</body></html>", encoding="utf-8")
 
@@ -740,7 +735,7 @@ def test_rebuild_browse_for_deleted_path_reuses_legacy_content_filter_cache(tmp_
 
     monkeypatch.setattr(build_browse_index, "_content_filter_pool", fail_pool)
 
-    build_browse_index.rebuild_browse_for_path(base, "Posts/Posts 2026/doc-0.html")
+    build_browse_index.rebuild_browse_for_path(base, "Podcasts/Podcasts 2026/doc-0.html")
 
 
 def test_content_filter_pool_falls_back_to_titles_when_summaries_are_missing():
@@ -1244,3 +1239,83 @@ def test_rebuild_browse_for_path_updates_only_target_branch(tmp_path: Path):
     assert "🟢" not in target_content
     assert abs(untouched_page.stat().st_mtime - untouched_mtime_before) < 0.001
     assert abs(category_root_page.stat().st_mtime - category_root_mtime_before) < 0.001
+
+
+def test_posts_use_only_saved_browse_topics(tmp_path, monkeypatch):
+    from bs4 import BeautifulSoup
+
+    for year, names in ((2026, ("assigned", "unassigned", "pending", "moved")), (2025, ("old",))):
+        folder = tmp_path / "Posts" / f"Posts {year}"
+        folder.mkdir(parents=True)
+        for name in names:
+            (folder / f"{name}.html").write_text("<html></html>")
+
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "reading.json").write_text(json.dumps({"items": {"Posts/Posts 2026/moved.html": {}}}))
+    (state / "post_topics_2026.json").write_text(json.dumps({
+        "version": 1,
+        "items": {
+            "Posts/Posts 2026/assigned.html": {
+                "topics": {"0.5": ["programar_con_ia", "irrelevant"], "0.7": []}
+            },
+            "Posts/Posts 2026/unassigned.html": {
+                "topics": {"0.5": [], "0.7": ["riesgos_de_ia"]}
+            },
+            "Posts/Posts 2026/moved.html": {
+                "topics": {"0.5": ["mundo_apple"]}
+            },
+        },
+    }))
+
+    def no_automatic_topics(*args, **kwargs):
+        pytest.fail("Posts must skip automatic topical filters")
+
+    monkeypatch.setattr(build_browse_index, "_content_filter_pool", no_automatic_topics)
+    monkeypatch.setattr(build_browse_index, "_cached_filter_data_for_path", no_automatic_topics)
+    build_browse_index.build_browse_site(tmp_path)
+    root = tmp_path / "_site" / "browse" / "posts"
+
+    page = BeautifulSoup((root / "Posts 2026/index.html").read_text(), "html.parser")
+    assert [b.get_text() for b in page.select("button[data-dg-content-filter]")] == ["Programar con IA", "Otros"]
+    assert len(page.select("[data-dg-random-post]")) == 1
+    assert not page.select("[data-dg-content-filter-pool], [data-dg-content-filter-random]")
+    assert [li.a.get_text() for li in page.select("li[data-dg-filter-terms='[\"programar_con_ia\"]']")] == [
+        "assigned.html"
+    ]
+    assert [li.a.get_text() for li in page.select("li[data-dg-filter-terms='[\"_other\"]']")] == [
+        "unassigned.html"
+    ]
+    assert page.find("a", string="pending.html").find_parent("li")["data-dg-filter-terms"] == "[]"
+    assert not page.find("a", string="moved.html")
+
+    old_page = BeautifulSoup((root / "Posts 2025/index.html").read_text(), "html.parser")
+    assert old_page.select_one("[data-dg-sort-toggle]")
+    assert old_page.select_one("[data-dg-random-post]")
+    assert not old_page.select_one("[data-dg-shuffle-post-topics]")
+    assert not old_page.select("[data-dg-content-filter], [data-dg-content-filter-random]")
+
+    (state / "post_topics_2026.json").unlink()
+    build_browse_index.rebuild_browse_for_path(tmp_path, "Posts/Posts 2026/assigned.html")
+    assert "data-dg-content-filter=" not in (root / "Posts 2026/index.html").read_text()
+
+
+def test_post_topic_controls_limit_visible_buttons_with_two_dice():
+    from bs4 import BeautifulSoup
+
+    labels = {f"theme_{i}": f"Theme {i}" for i in range(8)}
+    entry = build_browse_index.BrowseEntry(
+        "example.html", "/example.html", 0, False, "",
+        filter_terms=(*labels, build_browse_index.OTHER_POST_TOPIC),
+    )
+    markup = build_browse_index._post_topic_controls([entry], labels, random_post=True)
+    page = BeautifulSoup(markup, "html.parser")
+
+    visible = page.select("button[data-dg-content-filter]:not([hidden])")
+    assert len(visible) == 6
+    assert visible[-1].get_text() == "Otros"
+    assert page.select_one("[data-dg-sort-toggle] + [data-dg-all-post-topics]").get_text() == "Todos los temas"
+    assert page.select_one("[data-dg-all-post-topics]")["aria-pressed"] == "false"
+    assert len(page.select("button[data-dg-post-topic][hidden]")) == 3
+    assert page.select_one("button[data-dg-shuffle-post-topics]")["data-dg-shuffle-post-topics"] == "5"
+    assert page.select_one("button[data-dg-random-post]").get_text() == "🎲 Artículo"

@@ -66,7 +66,10 @@ Podcast snippets are typically captured in [Snipd](https://www.snipd.com) and th
   Desktop right-click and links without a summary keep their native menus.
   Documents without a saved summary have no preview; no AI calls are made.
 - Browse hides items already in Reading / Done.
-- Browse list pages include topical filter buttons next to the highlight toggle, with a dice button to refresh suggestions.
+- Posts 2026 displays saved topic filters at threshold 0.5. Each button appears when it matches at least one visible post. Posts years without assignments show no topic filters.
+- Posts shows up to six topic buttons. **Otros** stays visible when there are reviewed posts without assignments. **🎲 Temas** shuffles the available topics while keeping the active filter. **🎲 Artículo** opens a random post from the active filter or the whole year.
+- **Todos los temas** expands the full list of topic buttons and disables **🎲 Temas** until the compact view is restored.
+- Browse categories other than Posts offer suggested filters, with a dice button to refresh them.
 - Highlight toggle on list pages, with browser-persistent state until switched back off.
 - With `Highlight: on`, highlighted items move first and are ordered by most recent highlight.
 - In `Done`, `Highlight: on` regroups items by the year of the latest highlight, so re-highlighted older items surface under the current highlight year.
@@ -122,8 +125,37 @@ All state is stored under `BASE_DIR/state/`:
   - `reading_started_at` (from `reading_at` when moving from Reading to Done)
 - `highlights/<sha256-prefix>/<sha256>.json`: canonical per-document highlight payloads, including per-highlight `created_at` timestamps and document `updated_at`.
 - `reading_positions/<sha256-prefix>/<sha256>.json`: canonical per-document reading-position payloads (`scroll_y`, `max_scroll`, `progress`, viewport/document height metadata, and PDF `page` / `page_count` metadata).
-- `content_filter_vocab.json`: editable vocabulary used to suppress low-value Browse filter terms.
-- `content_filter_cache.json`: generated Browse filter cache, safe to delete when forcing a full thematic filter rebuild.
+- `content_filter_vocab.json`: editable vocabulary for search suggestions and automated filters outside Posts.
+- `content_filter_cache.json`: generated cache for automated filters outside Posts.
+- `post_topics_2026.json`: Decisions probabilities, threshold assignments and API usage keyed by the real library-relative paths of classified Browse posts.
+
+#### Posts 2026 topic classifier
+
+To select the topics for another year, follow the [annual topic selection guide](docs/seleccion-temas-posts.md). It includes the sampling method, the editorial decisions for 2026, and a reusable prompt.
+
+Run from the repository with the existing Docflow API configuration loaded:
+
+```sh
+source ~/.docflow_env
+"$PYTHON_BIN" -m utils.classify_post_topics_2026 --pilot
+```
+
+The pilot uses a fixed, month-stratified sample of 100 posts. To resume the
+remaining Browse → Posts 2026 articles and rebuild and verify the index afterward:
+
+```sh
+bash bin/classify-post-topics-2026.sh
+```
+
+Reading and Done items are excluded. Each request sends the post title and available summary as shared
+input and evaluates the predicates from `docs/temas-posts-2026.md` with
+`gpt-6-luna`. A validated result is saved atomically after each request.
+Rerun the same command after an interruption or an API quota error. API refusals
+are recorded separately and left outside the topic filters. The terminal shows
+the result of each article at threshold 0.5 and the final index check. Updated titles, summaries or
+catalog questions invalidate the corresponding saved results. Each threshold
+(0.5 and 0.7, inclusive) keeps up to three topics with the highest
+probabilities. An empty list records a completed review with no topic.
 
 #### Home History semantics
 

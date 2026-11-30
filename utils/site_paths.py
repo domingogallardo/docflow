@@ -10,6 +10,7 @@ from urllib.parse import quote, unquote
 
 BASE_DIR_ENV = "DOCFLOW_BASE_DIR"
 STATIC_ASSET_VERSION = "20261104-link-colors"
+BROWSE_SORT_ASSET_VERSION = "20261130-all-topics"
 
 
 class PathValidationError(ValueError):
@@ -61,7 +62,8 @@ def site_root(base_dir: Path) -> Path:
 
 def static_asset_url(name: str) -> str:
     """Return a versioned URL for generated intranet static assets."""
-    return f"/assets/{quote(name)}?v={STATIC_ASSET_VERSION}"
+    version = BROWSE_SORT_ASSET_VERSION if name == "browse-sort.js" else STATIC_ASSET_VERSION
+    return f"/assets/{quote(name)}?v={version}"
 
 
 def state_root(base_dir: Path) -> Path:
