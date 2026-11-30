@@ -47,6 +47,12 @@ def test_full_resume_logs_results_and_integrates_with_refusals(tmp_path, capsys)
     assert "2 classified, 1 refused" in capsys.readouterr().out
 
 
+def test_mind_topic_takes_precedence_over_science_in_assignments():
+    probabilities = {"ciencia_y_espacio": 0.95, "mente_y_cerebro": 0.65, "matematicas": 0.8}
+    assert assignments(probabilities, 0.5) == ["matematicas", "mente_y_cerebro"]
+    assert assignments(probabilities, 0.7) == ["ciencia_y_espacio", "matematicas"]
+
+
 def test_catalog_and_payload():
     questions, labels = catalog_questions()
     article = Article("Posts/private.html", "2026-01", "Title", "")

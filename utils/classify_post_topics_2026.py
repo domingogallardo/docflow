@@ -66,17 +66,21 @@ def browse_articles(base_dir: Path) -> dict[str, Article]:
             relative = rel_path_from_abs(base_dir, path)
             if relative in excluded:
                 continue
-            try:
-                markdown = path.with_suffix(".md").read_text(encoding="utf-8", errors="replace")
-            except FileNotFoundError:
-                markdown = ""
-            meta, _ = split_front_matter(markdown)
-            title = str(meta.get("title") or "").strip() or extract_markdown_title(markdown) or path.stem
-            summary = str(meta.get("docflow_summary") or "").strip()
-            epoch = _post_effective_date_epoch(path)
-            month = datetime.fromtimestamp(epoch).strftime("%Y-%m") if epoch is not None else "undated"
-            articles[relative] = Article(relative, month, title, summary)
+            articles[relative] = read_article(path, relative)
     return articles
+
+
+def read_article(path: Path, relative: str) -> Article:
+    try:
+        markdown = path.with_suffix(".md").read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        markdown = ""
+    meta, _ = split_front_matter(markdown)
+    title = str(meta.get("title") or "").strip() or extract_markdown_title(markdown) or path.stem
+    summary = str(meta.get("docflow_summary") or "").strip()
+    epoch = _post_effective_date_epoch(path)
+    month = datetime.fromtimestamp(epoch).strftime("%Y-%m") if epoch is not None else "undated"
+    return Article(relative, month, title, summary)
 
 
 def sample_articles(articles: dict[str, Article], size: int, seed: int) -> list[str]:
@@ -119,10 +123,13 @@ def validate_probabilities(response: dict, expected: set[str]) -> dict[str, floa
 
 
 def assignments(probabilities: dict[str, float], threshold: float) -> list[str]:
-    return sorted(
+    topics = sorted(
         (name for name, probability in probabilities.items() if probability >= threshold),
         key=lambda name: (-probabilities[name], name),
     )[:3]
+    if "mente_y_cerebro" in topics and "ciencia_y_espacio" in topics:
+        topics.remove("ciencia_y_espacio")
+    return topics
 
 
 def decision_request(article: Article, questions: list[dict[str, str]]) -> dict:
@@ -225,9 +232,86 @@ def integrate(base_dir: Path, articles: dict[str, Article], questions: list[dict
     print(f"Verified Browse Posts 2026: {len(expected) - refused} classified, {refused} refused.", flush=True)
 
 
+def classify_with_openai(
+    api_key: str | None,
+    articles: dict[str, Article],
+    paths: list[str],
+    questions: list[dict[str, str]],
+    state: dict,
+    state_path: Path,
+    *,
+    skip_refusals: bool,
+    labels: dict[str, str] | None,
+) -> None:
+    from openai_client import build_openai_client
+
+    # Reuse the project SDK configuration through its generic HTTPS POST method.
+    client = build_openai_client(api_key)
+    if client is None:
+        raise ValueError("OpenAI client configuration is unavailable")
+    with client:
+        connection = client.with_options(max_retries=0, timeout=60)
+
+        def make_decision(body: dict) -> dict:
+            for delay in (2, 8, 30):
+                try:
+                    return cast(dict, connection.post("/decisions", cast_to=object, body=body))
+                except RateLimitError as exc:
+                    if exc.code != "rate_limit_exceeded":
+                        raise
+                    time.sleep(delay)
+            return cast(dict, connection.post("/decisions", cast_to=object, body=body))
+
+        classify(
+            articles, paths, questions, state, state_path, make_decision,
+            skip_refusals=skip_refusals, labels=labels,
+        )
+
+
+def read_topic_state(path: Path) -> dict:
+    state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"version": 1, "items": {}}
+    if not isinstance(state, dict) or state.get("version") != 1 or not isinstance(state.get("items"), dict):
+        raise ValueError("Invalid post-topic state")
+    return state
+
+
+def classify_ingested_posts(base_dir: Path, moved_files: list[Path], api_key: str | None) -> None:
+    """Classify archived Markdown pairs and retry only previously queued posts."""
+    year_dir = library_roots(base_dir)["posts"] / "Posts 2026"
+    queue = state_root(base_dir) / "post_topics_2026_pending.json"
+    new_paths = {
+        rel_path_from_abs(base_dir, path) for path in moved_files
+        if path.parent == year_dir and path.suffix.lower() in {".html", ".htm"}
+        and _is_visible_file_name(path.name)
+    }
+    if not new_paths and not queue.exists():
+        return
+
+    payload = json.loads(queue.read_text(encoding="utf-8")) if queue.exists() else {"paths": []}
+    saved = payload.get("paths") if isinstance(payload, dict) else None
+    if not isinstance(saved, list) or not all(isinstance(path, str) for path in saved):
+        raise ValueError("Invalid post-topic queue")
+    paths = sorted(set(saved) | new_paths)
+    _write_state(queue, {"paths": paths})
+    state_path = state_root(base_dir) / STATE_NAME
+    with state_path.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        state = read_topic_state(state_path)
+        articles = {
+            relative: read_article(base_dir / relative, relative) for relative in paths
+            if (base_dir / relative).parent == year_dir and (base_dir / relative).is_file()
+        }
+        if articles:
+            questions, labels = catalog_questions()
+            classify_with_openai(
+                api_key, articles, sorted(articles), questions, state, state_path,
+                skip_refusals=True, labels=labels,
+            )
+        queue.unlink()
+
+
 def main() -> None:
     from config import BASE_DIR, OPENAI_KEY
-    from openai_client import build_openai_client
 
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -241,10 +325,7 @@ def main() -> None:
     try:
         with state_path.with_suffix(".lock").open("a") as lock:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            state = (json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists()
-                     else {"version": 1, "items": {}})
-            if not isinstance(state, dict) or state.get("version") != 1 or not isinstance(state.get("items"), dict):
-                raise ValueError("Invalid post-topic state")
+            state = read_topic_state(state_path)
             questions, labels = catalog_questions()
             articles = browse_articles(BASE_DIR)
             print(f"Browse Posts 2026: {len(articles)} articles.", flush=True)
@@ -265,27 +346,10 @@ def main() -> None:
                             or not set(paths) <= articles.keys()):
                         raise ValueError("Saved pilot is invalid or contains articles no longer in Browse")
 
-            # Reuse the project SDK configuration through its generic HTTPS POST method.
-            client = build_openai_client(OPENAI_KEY)
-            if client is None:
-                raise ValueError("OpenAI client configuration is unavailable")
-            with client:
-                connection = client.with_options(max_retries=0, timeout=60)
-
-                def make_decision(body: dict) -> dict:
-                    for delay in (2, 8, 30):
-                        try:
-                            return cast(dict, connection.post("/decisions", cast_to=object, body=body))
-                        except RateLimitError as exc:
-                            if exc.code != "rate_limit_exceeded":
-                                raise
-                            time.sleep(delay)
-                    return cast(dict, connection.post("/decisions", cast_to=object, body=body))
-
-                classify(
-                    articles, paths, questions, state, state_path, make_decision,
-                    skip_refusals=args.all, labels=labels if args.all else None,
-                )
+            classify_with_openai(
+                OPENAI_KEY, articles, paths, questions, state, state_path,
+                skip_refusals=args.all, labels=labels if args.all else None,
+            )
     except BlockingIOError:
         parser.exit(1, "Another post-topic classifier is running.\n")
     except APIStatusError as exc:

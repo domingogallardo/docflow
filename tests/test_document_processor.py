@@ -2,9 +2,57 @@
 """
 Tests for DocumentProcessor
 """
+import json
 from pathlib import Path
 
 from pipeline_manager import DocumentProcessor, PIPELINE_TARGETS
+
+
+def test_markdown_ingestion_classifies_only_new_posts_and_retries(tmp_path, monkeypatch):
+    from utils import classify_post_topics_2026 as topics
+    from utils.build_browse_index import build_browse_site
+
+    processor = DocumentProcessor(tmp_path, 2026)
+    processor.incoming.mkdir()
+    current = processor.posts_dest / "new.html"
+    archived = processor.posts_dest / "existing.html"
+    transcript = processor.podcasts_dest / "podcast.html"
+    for path in (current, archived, transcript):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    current.with_suffix(".md").write_text(
+        "---\ndocflow_summary: Mathematical proof\n---\n# New post\n", encoding="utf-8",
+    )
+    moves = iter(([current, transcript], [], []))
+    monkeypatch.setattr(processor.markdown_processor, "process_markdown", lambda: next(moves))
+    results = []
+
+    def run_classifier(api_key, articles, paths, questions, state, state_path, **options):
+        assert paths == ["Posts/Posts 2026/new.html"]
+        assert articles[paths[0]].shared_input() == {"title": "New post", "summary": "Mathematical proof"}
+        results.append(paths)
+        if len(results) == 1:
+            raise ValueError("Temporary classification error")
+
+        def decide(_body):
+            return {"answers": [
+                {"name": q["name"], "type": "predicate", "probability": float(q["name"] == "matematicas")}
+                for q in questions
+            ]}
+
+        topics.classify(articles, paths, questions, state, state_path, decide, **options)
+
+    monkeypatch.setattr(topics, "classify_with_openai", run_classifier)
+    queue = tmp_path / "state" / "post_topics_2026_pending.json"
+    assert processor.process_targets(["md"])
+    assert json.loads(queue.read_text()) == {"paths": ["Posts/Posts 2026/new.html"]}
+    assert processor.process_targets(["md"])
+    assert not queue.exists()
+    assert processor.process_targets(["md"])
+    assert len(results) == 2
+    build_browse_site(tmp_path)
+    page = tmp_path / "_site" / "browse" / "posts" / "Posts 2026" / "index.html"
+    assert "data-dg-content-filter='post-matematicas'" in page.read_text()
 
 
 class StubImageNamer:

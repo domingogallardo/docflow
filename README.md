@@ -128,6 +128,7 @@ All state is stored under `BASE_DIR/state/`:
 - `content_filter_vocab.json`: editable vocabulary for search suggestions and automated filters outside Posts.
 - `content_filter_cache.json`: generated cache for automated filters outside Posts.
 - `post_topics_2026.json`: Decisions probabilities, threshold assignments and API usage keyed by the real library-relative paths of classified Browse posts.
+- `post_topics_2026_pending.json`: newly ingested posts awaiting classification after an interruption or API failure.
 
 #### Posts 2026 topic classifier
 
@@ -156,6 +157,11 @@ the result of each article at threshold 0.5 and the final index check. Updated t
 catalog questions invalidate the corresponding saved results. Each threshold
 (0.5 and 0.7, inclusive) keeps up to three topics with the highest
 probabilities. An empty list records a completed review with no topic.
+
+The Markdown ingestion step automatically classifies newly archived Posts 2026
+before the Browse rebuild. A temporary classification failure leaves the post
+available and queued for the next Markdown run. The selectors and descriptions
+come from the same catalog as the annual classifier.
 
 #### Home History semantics
 

@@ -9,6 +9,7 @@ from datetime import datetime
 from urllib.parse import urlparse
 
 import requests
+from openai import APIError
 
 import utils as U
 import config as cfg
@@ -683,7 +684,15 @@ class DocumentProcessor:
 
     def process_markdown(self) -> List[Path]:
         """Process generic Markdown files."""
-        return self._run_and_remember(self.markdown_processor.process_markdown)
+        paths = self._run_and_remember(self.markdown_processor.process_markdown)
+        if self.year == 2026:
+            from utils.classify_post_topics_2026 import classify_ingested_posts
+
+            try:
+                classify_ingested_posts(self.base_dir, paths, cfg.OPENAI_KEY)
+            except (APIError, OSError, ValueError) as exc:
+                print(f"⚠️ Post topic classification could not finish ({type(exc).__name__}).")
+        return paths
 
     def _saved_web_urls(self, urls: Sequence[str]) -> set[str]:
         """Find redirected URLs with a staged clip or an archived post pair."""
