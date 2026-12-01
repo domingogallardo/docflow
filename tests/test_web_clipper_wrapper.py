@@ -47,7 +47,11 @@ def test_medium_download_uses_exact_rss_article_with_title_and_images(tmp_path, 
         return SimpleNamespace(content=rss.encode(), raise_for_status=lambda: None)
 
     monkeypatch.setattr("web_clipper_wrapper.requests.get", get)
-    result = download_url_to_markdown(url, output_dir=tmp_path, min_chars=20, min_words=5)
+    source_tweet = "https://x.com/user/status/102"
+    result = download_url_to_markdown(
+        url, output_dir=tmp_path, min_chars=20, min_words=5,
+        source_x_post_url=source_tweet, tweet_weekly_week="2026-W48",
+    )
     markdown = result.output_path.read_text()
     meta, body = split_front_matter(markdown)
     html = markdown_to_html(markdown)
@@ -55,6 +59,8 @@ def test_medium_download_uses_exact_rss_article_with_title_and_images(tmp_path, 
     assert meta["title"] == "Science & art"
     assert meta["author"] == "Example Author"
     assert meta["source_url"] == meta["docflow_post_url"] == url
+    assert meta["tweet_url"] == source_tweet
+    assert meta["tweet_weekly_week"] == "2026-W48"
     assert meta["docflow_ingested_at"]
     assert meta["docflow_original_published_at"] == "2026-11-18T10:22:51Z"
     assert meta["docflow_original_published_source"] == "rss:pubDate"

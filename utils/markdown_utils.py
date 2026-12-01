@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Mapping
 from uuid import uuid4
 
+TWEET_TITLE_PREFIX = "🐦 "
 
 _FRONT_MATTER_KEYS = {
     "docflow_id": "docflow-id",
@@ -715,6 +716,14 @@ def update_html_meta_tags(html_path: Path, meta: Mapping[str, object]) -> None:
     if head is None:
         head = soup.new_tag("head")
         soup.html.insert(0, head)
+
+    title = str(meta.get("title") or "")
+    if title.startswith(TWEET_TITLE_PREFIX):
+        title_tag = head.title
+        if title_tag is None:
+            title_tag = soup.new_tag("title")
+            head.append(title_tag)
+        title_tag.string = title
 
     for key, meta_name in _FRONT_MATTER_KEYS.items():
         if key not in meta or meta[key] in (None, ""):
@@ -1515,6 +1524,8 @@ def markdown_to_html(md_text: str, title: str = None) -> str:
 
     html_body = convert_newlines_to_br(html_body)
 
+    if title and front_matter.get("title", "").startswith(TWEET_TITLE_PREFIX):
+        title = TWEET_TITLE_PREFIX + title.removeprefix(TWEET_TITLE_PREFIX)
     title_tag = f"<title>{title}</title>\n" if title else ""
     meta_tags = front_matter_meta_tags(front_matter)
     original_link = original_source_link_html(front_matter)

@@ -2,11 +2,13 @@
 """Tests for tweet collection via X likes."""
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
 from pipeline_manager import DocumentProcessor
+from utils import front_matter_block, split_front_matter
 from utils.x_likes_fetcher import LikeTweet
 
 
@@ -153,6 +155,48 @@ def test_process_tweet_urls_queues_one_primary_article_per_thread_block(tmp_path
         "https://example.com/one\n"
         "https://example.com/two\n"
     )
+
+
+def test_weekly_thread_link_keeps_its_source_on_retry_and_marks_post(tmp_path, monkeypatch):
+    processor, _ = prepare_processor(tmp_path)
+    state = tmp_path / "state" / "x_weekly" / "2026-W48.json"
+    state.parent.mkdir(parents=True)
+    state.write_text(json.dumps({"candidates": [{"id": "1", "like_target_id": "3", "selected": True}]}))
+    mock_likes(monkeypatch, ["https://x.com/user/status/3"])
+    link = "https://example.com/article"
+    processor.links_file.write_text(link + "\n")
+    source_tweet = "https://x.com/user/status/2"
+    tweet = (
+        "---\nsource: tweet\ntweet_content_type: article\n---\n\n# X article\n\n"
+        f"[View on X]({source_tweet})\n{link}\n"
+    )
+    monkeypatch.setattr("pipeline_manager.fetch_tweet_thread_markdown", lambda *args, **kwargs: (tweet, "X article.md"))
+    processor.markdown_processor.title_updater.update_titles = lambda files, rename: None
+    processor.process_tweets_pipeline()
+    assert "<title>🐦 X article</title>" in (processor.posts_dest / "X article.html").read_text()
+    assert processor.links_file.read_text() == link + "\n"
+
+    def download(url, *, output_dir, source_x_post_url, tweet_weekly_week):
+        assert url == link and source_x_post_url == source_tweet and tweet_weekly_week == "2026-W48"
+        path = output_dir / "External article.md"
+        path.write_text(front_matter_block({
+            "source_url": url, "tweet_url": source_x_post_url, "tweet_weekly_week": tweet_weekly_week,
+        }) + "# External article\n\nArticle body.\n")
+        return SimpleNamespace(output_path=path)
+
+    with patch("pipeline_manager.download_url_to_markdown", side_effect=RuntimeError("temporary failure")):
+        assert processor.process_web_urls() == []
+    processor.links_file.write_text(link + "\n")
+    processor = DocumentProcessor(tmp_path, 2025)
+    monkeypatch.setattr("pipeline_manager.download_url_to_markdown", download)
+    processor.markdown_processor.title_updater.update_titles = lambda files, rename: None
+    processor.markdown_processor.summary_updater.add_summary_to_file = lambda path: None
+    assert processor.process_targets(["urls", "md"])
+
+    meta, _ = split_front_matter((processor.posts_dest / "External article.md").read_text())
+    assert meta["title"] == "🐦 External article"
+    assert meta["tweet_url"] == source_tweet
+    assert not processor.tweet_article_sources.exists()
 
 
 def test_process_tweet_urls_ignores_quoted_tweet_links(tmp_path, monkeypatch):

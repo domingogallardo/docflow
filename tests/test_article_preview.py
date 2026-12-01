@@ -5,38 +5,51 @@ from pathlib import Path
 import pytest
 
 from utils import build_browse_index as browse, build_reading_index as reading, build_done_index as done
-from utils.article_preview import summary_for_path
+from utils.article_preview import preview_for_path
+from utils.markdown_utils import markdown_to_html
 from utils.site_state import save_reading_state, save_done_state
 
 
-def test_summary_reaches_all_lists_and_search_without_content_writes(tmp_path):
+@pytest.mark.parametrize("title_prefix", ["", "🐦 "])
+def test_preview_reaches_all_lists_and_search_with_stable_urls(tmp_path, title_prefix):
     posts = tmp_path / 'Posts' / 'Posts 2026'
     posts.mkdir(parents=True)
     path = posts / 'Article.html'
     path.write_text('<p>Article</p>')
     md = path.with_suffix('.md')
     summary = 'Names <tools> & "details".'
-    md.write_text('---\ndocflow_summary: ' + summary + '\n---\nBody')
+    md.write_text(f'---\ntitle: {title_prefix}Source title\ndocflow_summary: {summary}\n---\nBody')
+    display_name = f'{title_prefix}Article.html'
+    assert f'<title>{title_prefix}Article</title>' in markdown_to_html(md.read_text(), title=path.stem)
     original = md.read_bytes(), md.stat().st_mtime_ns
     browse.build_browse_site(tmp_path)
     from bs4 import BeautifulSoup
     page = tmp_path / '_site/browse/posts/Posts 2026/index.html'
     link = BeautifulSoup(page.read_text(), 'html.parser').select_one('a[data-dg-summary]')
+    assert link.get_text() == display_name
+    href = '/posts/raw/Posts%202026/Article.html'
+    assert link['href'] == href
     assert link['data-dg-summary'] == summary
     payload = json.loads((tmp_path / '_site/search-index.json').read_text())
     assert payload['entries'][0]['summary'] == summary
+    assert payload['entries'][0]['name'] == display_name
+    assert payload['entries'][0]['href'] == href
     rel = path.relative_to(tmp_path).as_posix()
     save_reading_state(tmp_path, {'items': {rel: {}}})
     save_done_state(tmp_path, {'items': {rel: {}}})
     for writer in (reading.write_site_reading_index, done.write_site_done_index):
         output = writer(tmp_path)
         soup = BeautifulSoup(output.read_text(), 'html.parser')
-        assert soup.select_one('a[data-dg-summary]')['data-dg-summary'] == summary
+        link = soup.select_one('a[data-dg-summary]')
+        assert link['data-dg-summary'] == summary
+        assert link['href'] == href
+        assert link.get_text() == display_name
         assert soup.select_one('script[src*="article-preview.js"]')
     history = browse._history_entry_from_position(tmp_path, {'path': rel, 'updated_at': '2026-11-03T10:00:00Z'})
     assert history[1]['summary'] == summary
+    assert history[1]['name'] == display_name
     assert (md.read_bytes(), md.stat().st_mtime_ns) == original
-    assert summary_for_path(posts / 'missing.html') == ''
+    assert preview_for_path(posts / 'missing.html').summary == ''
 
 
 @pytest.fixture(params=['chromium', 'webkit'])

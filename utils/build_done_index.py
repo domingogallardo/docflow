@@ -16,7 +16,7 @@ if __package__ in (None, ""):
     if str(_REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(_REPO_ROOT))
 
-from utils.article_preview import preview_attributes, preview_head, summary_for_path
+from utils.article_preview import preview_attributes, preview_for_path, preview_head
 from utils.highlight_store import has_highlights_for_path
 from utils.site_paths import (
     viewer_url_for_rel_path,
@@ -210,11 +210,12 @@ def collect_site_done_items(base_dir: Path) -> list[SiteDoneItem]:
         effective_mtime = done_mtime if done_mtime is not None else display_mtime
         group_year = _year_from_epoch(done_mtime) if done_mtime is not None else _year_for_item(rel)
         highlighted = has_highlights_for_path(base_dir, rel)
+        preview = preview_for_path(abs_path)
         items.append(
             SiteDoneItem(
-                summary=summary_for_path(abs_path),
+                summary=preview.summary,
                 rel_path=rel,
-                name=abs_path.name,
+                name=preview.name,
                 mtime=display_mtime,
                 sort_mtime=effective_mtime,
                 group_year=group_year,

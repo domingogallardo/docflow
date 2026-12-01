@@ -16,7 +16,7 @@ if __package__ in (None, ""):
     if str(_REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(_REPO_ROOT))
 
-from utils.article_preview import preview_attributes, preview_head, summary_for_path
+from utils.article_preview import preview_attributes, preview_for_path, preview_head
 from utils.highlight_store import has_highlights_for_path
 from utils.markdown_utils import split_front_matter
 from utils.site_paths import (
@@ -123,11 +123,12 @@ def collect_site_reading_items(base_dir: Path) -> list[SiteReadingItem]:
         activity_times = [value for value in (reading_mtime, last_read_mtime) if value is not None]
         effective_mtime = max(activity_times) if activity_times else display_mtime
         highlighted = has_highlights_for_path(base_dir, rel)
+        preview = preview_for_path(abs_path)
         items.append(
             SiteReadingItem(
-                summary=summary_for_path(abs_path),
+                summary=preview.summary,
                 rel_path=rel,
-                name=abs_path.name,
+                name=preview.name,
                 mtime=display_mtime,
                 sort_mtime=effective_mtime,
                 highlighted=highlighted,

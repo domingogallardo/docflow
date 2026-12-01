@@ -765,6 +765,7 @@ def download_url_to_markdown(
     min_chars: int = 800,
     min_words: int = 120,
     source_x_post_url: str | None = None,
+    tweet_weekly_week: str = "",
 ) -> ArticleDownloadResult:
     """Download a URL and save a validated Markdown file."""
     last_quality: MarkdownQuality | None = None
@@ -837,6 +838,8 @@ def download_url_to_markdown(
                         ("http://", "https://")
                     ):
                         extra_metadata["tweet_url"] = source_x_post_url
+                        if tweet_weekly_week:
+                            extra_metadata["tweet_weekly_week"] = tweet_weekly_week
                     markdown = U.enrich_markdown_metadata(
                         markdown,
                         source_url=final_url,

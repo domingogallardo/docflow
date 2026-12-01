@@ -4,7 +4,7 @@ DocumentProcessor - main class for document processing.
 """
 import json
 from pathlib import Path
-from typing import Callable, Iterable, List, Optional, Sequence, Tuple
+from typing import Callable, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 from datetime import datetime
 from urllib.parse import urlparse
 
@@ -30,6 +30,7 @@ from utils.x_likes_fetcher import (
     fetch_post_items_with_state,
     fetch_reply_items_with_state,
 )
+from utils.weekly_tweet_consolidation import weekly_status_id, weekly_tweet_weeks
 
 PIPELINE_STEPS = (
     ("tweets", "process_tweets_pipeline"),
@@ -41,6 +42,11 @@ PIPELINE_STEPS = (
 )
 TARGET_HANDLERS = dict(PIPELINE_STEPS)
 PIPELINE_TARGETS = tuple(name for name, _ in PIPELINE_STEPS)
+
+
+class TweetArticleSource(NamedTuple):
+    tweet_url: str
+    week: str = ""
 
 
 class DocumentProcessor:
@@ -198,6 +204,7 @@ class DocumentProcessor:
         queue: List[LikeTweet] = list(fresh_items) + [
             LikeTweet(url=url, posted_kind=default_posted_kind) for url in retry_urls
         ]
+        weekly_tweets = weekly_tweet_weeks(self.base_dir) if capture_source == "liked" else {}
 
         for item in queue:
             posted_kind = item.posted_kind or default_posted_kind
@@ -219,6 +226,11 @@ class DocumentProcessor:
                 continue
 
             destination = self._unique_destination(self.incoming / filename)
+            week = weekly_tweets.get(weekly_status_id(item.url), "")
+            if week:
+                meta, _ = U.split_front_matter(markdown)
+                if meta.get("tweet_content_type", "").strip().lower() == "article":
+                    markdown = U.upsert_front_matter(markdown, {"tweet_weekly_week": week})
             destination.write_text(markdown, encoding="utf-8")
             generated.append(destination)
             article_sources = self._extract_primary_article_links_with_sources_from_tweet_markdown(
@@ -227,10 +239,12 @@ class DocumentProcessor:
             )
             article_links = [url for url, _ in article_sources]
             queued_links = self._append_links_to_queue(article_links, links_path=self.links_file)
+            source_links = read_urls_from_file(self.links_file) if week and article_links else queued_links
             self._record_tweet_article_sources(
                 article_sources,
-                queued_links,
+                source_links,
                 sources_path=self.tweet_article_sources,
+                week=week,
             )
             if queued_links:
                 print(f"🔗 Queued {len(queued_links)} article link(s) from tweet")
@@ -525,7 +539,7 @@ class DocumentProcessor:
         return new_urls
 
     @staticmethod
-    def _load_tweet_article_sources(path: Path) -> dict[str, str]:
+    def _load_tweet_article_sources(path: Path) -> dict[str, TweetArticleSource]:
         if not path.exists():
             return {}
         try:
@@ -534,24 +548,33 @@ class DocumentProcessor:
             return {}
         if not isinstance(raw, dict):
             return {}
-        return {
-            str(url): str(source)
-            for url, source in raw.items()
-            if str(url).startswith(("http://", "https://"))
-            and str(source).startswith(("http://", "https://"))
-        }
+        sources = {}
+        for url, source in raw.items():
+            if not url.startswith(("http://", "https://")):
+                continue
+            tweet_url = source.get("tweet_url") if isinstance(source, dict) else source
+            week = source.get("week", "") if isinstance(source, dict) else ""
+            if isinstance(tweet_url, str) and tweet_url.startswith(("http://", "https://")):
+                sources[url] = TweetArticleSource(tweet_url, week if isinstance(week, str) else "")
+        return sources
 
-    @classmethod
-    def _write_tweet_article_sources(cls, path: Path, sources: dict[str, str]) -> None:
+    @staticmethod
+    def _write_tweet_article_sources(path: Path, sources: dict[str, TweetArticleSource]) -> None:
         if not sources:
             if path.exists():
                 path.unlink()
             return
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps(sources, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        payload = {
+            url: source._asdict() if source.week else source.tweet_url
+            for url, source in sources.items()
+        }
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
+        temporary.replace(path)
 
     @classmethod
     def _record_tweet_article_sources(
@@ -560,6 +583,7 @@ class DocumentProcessor:
         queued_links: Sequence[str],
         *,
         sources_path: Path,
+        week: str = "",
     ) -> None:
         queued = set(queued_links)
         if not queued:
@@ -569,9 +593,11 @@ class DocumentProcessor:
         for article_url, tweet_url in article_sources:
             if article_url not in queued or not tweet_url:
                 continue
-            if sources.get(article_url) == tweet_url:
+            previous = sources.get(article_url)
+            source = TweetArticleSource(tweet_url, week)
+            if previous == source or (previous and previous.week and not week):
                 continue
-            sources[article_url] = tweet_url
+            sources[article_url] = source
             changed = True
         if changed:
             cls._write_tweet_article_sources(sources_path, sources)
@@ -760,12 +786,14 @@ class DocumentProcessor:
                 continue
 
             try:
-                source_x_post_url = tweet_article_sources.get(url, "")
-                if source_x_post_url:
+                source = tweet_article_sources.get(url)
+                if source:
+                    weekly_metadata = {"tweet_weekly_week": source.week} if source.week else {}
                     result = download_url_to_markdown(
                         url,
                         output_dir=self.incoming,
-                        source_x_post_url=source_x_post_url,
+                        source_x_post_url=source.tweet_url,
+                        **weekly_metadata,
                     )
                 else:
                     result = download_url_to_markdown(url, output_dir=self.incoming)
@@ -791,7 +819,7 @@ class DocumentProcessor:
         if attempted_urls:
             self._remove_urls_from_links_file(self.links_file, attempted_urls)
             self._remove_tweet_article_sources(
-                attempted_urls,
+                processed_urls,
                 sources_path=self.tweet_article_sources,
             )
             print(f"🔗 {len(attempted_urls)} attempted URL(s) removed from links.txt")

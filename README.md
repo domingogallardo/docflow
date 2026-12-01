@@ -66,6 +66,7 @@ Podcast snippets are typically captured in [Snipd](https://www.snipd.com) and th
   Desktop right-click and links without a summary keep their native menus.
   Documents without a saved summary have no preview; no AI calls are made.
 - Browse hides items already in Reading / Done.
+- A 🐦 at the start of a post title marks a link to a tweet selected in a weekly review.
 - Posts 2026 displays saved topic filters at threshold 0.5. Each button appears when it matches at least one visible post. Posts years without assignments show no topic filters.
 - Posts shows up to six topic buttons. **Otros** stays visible when there are reviewed posts without assignments. **🎲 Temas** shuffles the available topics while keeping the active filter. **🎲 Artículo** opens a random post from the active filter or the whole year.
 - **Todos los temas** expands the full list of topic buttons and disables **🎲 Temas** until the compact view is restored.
@@ -501,6 +502,9 @@ selected IDs are represented, the existing consolidation renderer produces
 `Tweets semana <WEEK>.md` and `.html`. A shared downloaded thread appears once;
 X articles stay in Posts and are linked from the weekly document. These source
 files are excluded from daily consolidation. Other tweets keep the daily flow.
+New X articles and external articles from selected tweets or their captured
+threads receive 🐦 in the display title when archived in Posts. The prefix
+keeps the existing publication date and is stored separately from the filename.
 
 To inspect or explicitly consolidate a saved weekly selection:
 

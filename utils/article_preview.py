@@ -1,19 +1,28 @@
-"""Shared summary metadata and assets for library list previews."""
+"""Shared display names, summaries and assets for library list previews."""
 from pathlib import Path
+from typing import NamedTuple
 import html
 
-from utils.markdown_utils import split_front_matter
+from utils.markdown_utils import TWEET_TITLE_PREFIX, split_front_matter
 from utils.site_paths import static_asset_url
 
 
-def summary_for_path(path: Path) -> str:
-    """Read an existing summary without generating or modifying content."""
+class ArticlePreview(NamedTuple):
+    name: str
+    summary: str
+
+
+def preview_for_path(path: Path) -> ArticlePreview:
+    """Read the display name and saved summary from a document's sidecar."""
     md_path = path if path.suffix.lower() == ".md" else path.with_suffix(".md")
     try:
         meta, _ = split_front_matter(md_path.read_text(encoding="utf-8", errors="replace"))
     except OSError:
-        return ""
-    return str(meta.get("docflow_summary") or "").strip()
+        return ArticlePreview(path.name, "")
+    name = path.name
+    if meta.get("title", "").startswith(TWEET_TITLE_PREFIX) and not name.startswith(TWEET_TITLE_PREFIX):
+        name = TWEET_TITLE_PREFIX + name
+    return ArticlePreview(name, meta.get("docflow_summary", "").strip())
 
 
 def preview_attributes(summary: str) -> str:

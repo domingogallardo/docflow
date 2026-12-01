@@ -11,6 +11,8 @@ import utils as U
 from title_ai import TitleAIUpdater, rename_markdown_pair
 from openai_client import build_openai_client
 from summary_ai import SummaryAIUpdater
+from utils.markdown_utils import TWEET_TITLE_PREFIX
+from utils.weekly_tweet_consolidation import weekly_status_id, weekly_tweet_weeks
 
 
 class MarkdownProcessor:
@@ -117,6 +119,7 @@ class MarkdownProcessor:
         markdown_files = self._ensure_docflow_metadata(
             markdown_files,
             include_summary=include_summary,
+            mark_weekly_posts=target_dir.parent.name == "Posts",
         )
 
         generated_html: List[Path] = []
@@ -257,9 +260,11 @@ class MarkdownProcessor:
         markdown_files: Iterable[Path],
         *,
         include_summary: bool,
+        mark_weekly_posts: bool,
     ) -> List[Path]:
         """Ensure Markdown files carry baseline docflow metadata before conversion."""
         updated_paths: List[Path] = []
+        weeks = weekly_tweet_weeks(self.incoming_dir.parent) if mark_weekly_posts else {}
         for md_file in markdown_files:
             if not md_file.exists():
                 continue
@@ -267,6 +272,8 @@ class MarkdownProcessor:
                 original = md_file.read_text(encoding="utf-8", errors="replace")
                 title = U.extract_markdown_title(original) or md_file.stem
                 updated = U.enrich_markdown_metadata(original, title=title)
+                if mark_weekly_posts:
+                    updated = self._mark_weekly_title(updated, weeks)
                 if updated != original:
                     md_file.write_text(updated, encoding="utf-8")
                 if include_summary:
@@ -277,11 +284,27 @@ class MarkdownProcessor:
         return updated_paths
 
     @staticmethod
+    def _mark_weekly_title(markdown: str, weeks: dict[str, str]) -> str:
+        meta, _ = U.split_front_matter(markdown)
+        tweet_id = weekly_status_id(meta.get("tweet_url", ""))
+        week = meta.get("tweet_weekly_week") or weeks.get(tweet_id)
+        if meta.get("source") == "tweet":
+            if meta.get("tweet_capture_source", "liked") != "liked":
+                return markdown
+            week = week or weeks.get(meta.get("tweet_id", ""))
+        if not week or meta["title"].startswith(TWEET_TITLE_PREFIX):
+            return markdown
+        return U.upsert_front_matter(markdown, {"title": TWEET_TITLE_PREFIX + meta["title"]})
+
+    @staticmethod
     def _refresh_title_metadata(md_path: Path, title: str) -> None:
         if not md_path.exists():
             return
         try:
             original = md_path.read_text(encoding="utf-8", errors="replace")
+            meta, _ = U.split_front_matter(original)
+            if meta.get("title", "").startswith(TWEET_TITLE_PREFIX):
+                title = TWEET_TITLE_PREFIX + title.removeprefix(TWEET_TITLE_PREFIX)
             updated = U.upsert_front_matter(original, {"title": title})
             if updated != original:
                 md_path.write_text(updated, encoding="utf-8")

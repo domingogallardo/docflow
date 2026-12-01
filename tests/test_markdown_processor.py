@@ -1,10 +1,55 @@
 #!/usr/bin/env python3
 """Tests for MarkdownProcessor."""
 
+import json
 import time
+
+import pytest
 
 from markdown_processor import MarkdownProcessor
 import utils as U
+
+
+@pytest.mark.parametrize(
+    ("source_url", "expected_prefix"),
+    [
+        ("https://twitter.com/i/web/status/102?ref=example", "🐦 "),
+        ("https://x.com/user/status/103", ""),
+        ("https://example.com/user/status/102", ""),
+    ],
+)
+def test_weekly_source_marks_final_post_title_and_keeps_dates(tmp_path, source_url, expected_prefix):
+    incoming = tmp_path / "Incoming"
+    incoming.mkdir()
+    destination = tmp_path / "Posts" / "Posts 2026"
+    state = tmp_path / "state" / "x_weekly" / "2026-W48.json"
+    state.parent.mkdir(parents=True)
+    state.write_text(json.dumps({"candidates": [
+        {"id": "101", "like_target_id": "102", "selected": True},
+        {"id": "103", "selected": False},
+    ]}))
+    source = incoming / "Saved.md"
+    source.write_text(U.front_matter_block({
+        "tweet_url": source_url,
+        "docflow_ingested_at": "2026-11-30T09:00:00Z",
+        "docflow_original_published_at": "2026-11-29T11:00:00Z",
+    }) + "# Original heading\n\nArticle body.\n")
+    source.with_suffix(".html").write_text("<html><head><title>Saved</title></head><body>Article body.</body></html>")
+    processor = MarkdownProcessor(incoming, destination)
+    processor.summary_updater.add_summary_to_file = lambda path: None
+    processor.title_updater.update_titles = lambda files, rename: rename(source, "Final title")
+
+    processor.process_markdown()
+
+    md = destination / "Final title.md"
+    meta, _ = U.split_front_matter(md.read_text())
+    assert meta["title"] == f"{expected_prefix}Final title"
+    assert meta["docflow_ingested_at"] == "2026-11-30T09:00:00Z"
+    assert meta["docflow_original_published_at"] == "2026-11-29T11:00:00Z"
+    html = md.with_suffix(".html").read_text()
+    expected_html_title = f"{expected_prefix}Final title" if expected_prefix else "Saved"
+    assert "Article body." in html
+    assert f"<title>{expected_html_title}</title>" in html
 
 
 def test_markdown_processor_converts_and_moves_files(tmp_path):

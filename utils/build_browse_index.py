@@ -41,7 +41,7 @@ from utils.site_paths import (
     static_asset_url,
     viewer_url_for_rel_path,
 )
-from utils.article_preview import preview_attributes, preview_head, summary_for_path
+from utils.article_preview import preview_attributes, preview_for_path, preview_head
 from utils.highlight_store import has_highlights_for_path
 from utils.markdown_utils import split_front_matter
 from utils.post_topics import load_browse_topics
@@ -245,6 +245,7 @@ class BrowseEntry:
     summary: str = ""
     filter_text: str = ""
     filter_terms: tuple[str, ...] = ()
+    display_name: str | None = None
 
 
 def _safe_quote_component(value: str) -> str:
@@ -883,7 +884,7 @@ def _entry_classes(entry: BrowseEntry) -> str:
 
 
 def _render_entry(entry: BrowseEntry) -> str:
-    display_name = entry.name + ("/" if entry.is_dir else "")
+    display_name = (entry.display_name or entry.name) + ("/" if entry.is_dir else "")
     esc_name = html.escape(display_name)
     count_html = f" <span class='dg-count'>({entry.item_count})</span>" if entry.item_count is not None else ""
 
@@ -1076,16 +1077,17 @@ def _collect_browse_search_entries(base_dir: Path, category_roots: dict[str, Pat
                 mtime = path.stat().st_mtime
             except Exception:
                 continue
+            preview = preview_for_path(path)
             scanned.append(
                 (
                     _search_entry_sort_epoch(path, mtime),
                     {
-                        "stem": path.stem,
-                        "name": path.name,
+                        "stem": Path(preview.name).stem,
+                        "name": preview.name,
                         "href": href,
                         "folder": path.parent.name,
                         "category": category,
-                        "summary": summary_for_path(path),
+                        "summary": preview.summary,
                     },
                 )
             )
@@ -1279,11 +1281,12 @@ def _history_entry_from_position(base_dir: Path, payload: dict[str, object]) -> 
     if document is None:
         return None
     updated_epoch, rel_path, abs_path = document
+    preview = preview_for_path(abs_path)
     return (
         updated_epoch,
         {
-            "name": abs_path.name,
-            "summary": summary_for_path(abs_path),
+            "name": preview.name,
+            "summary": preview.summary,
             "href": viewer_url_for_rel_path(rel_path),
             "folder": abs_path.parent.name,
             "path": rel_path,
@@ -1682,6 +1685,7 @@ def _scan_directory(
                 else:
                     filter_text = _cached_filter_data_for_path(abs_path, rel, filter_source_cache)
                 highlighted = has_highlights_for_path(base_dir, rel)
+                preview = preview_for_path(abs_path)
                 entries.append(
                     BrowseEntry(
                         name=name,
@@ -1693,7 +1697,8 @@ def _scan_directory(
                         rel_path=rel,
                         highlighted=highlighted,
                         temporal_epoch=temporal_epoch,
-                        summary=summary_for_path(abs_path),
+                        summary=preview.summary,
+                        display_name=preview.name,
                         filter_text=filter_text,
                     )
                 )

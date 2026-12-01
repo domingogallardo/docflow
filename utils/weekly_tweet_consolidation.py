@@ -6,12 +6,47 @@ import os
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import utils as U
 from utils import build_daily_tweet_consolidated as builder
 from utils.site_paths import raw_url_for_rel_path
 
 SELECTION_SIZE = 50
+
+
+def weekly_status_id(url: str) -> str:
+    """Extract the status ID from a known X or Twitter URL."""
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return ""
+    if parsed.scheme not in {"https", "http"} or parsed.hostname not in {
+        "x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com",
+    }:
+        return ""
+    match = re.match(r"/(?:[^/]+|i/web)/status/(\d+)(?:/|$)", parsed.path)
+    return match.group(1) if match else ""
+
+
+def weekly_tweet_weeks(base_dir: Path) -> dict[str, str]:
+    """Index selected IDs and their recorded thread Like targets."""
+    by_id: dict[str, str] = {}
+    for path in sorted((base_dir / "state" / "x_weekly").glob("????-W??.json")):
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(state, dict) or not isinstance(candidates := state.get("candidates"), list):
+            continue
+        for candidate in candidates:
+            if not isinstance(candidate, dict) or not candidate.get("selected"):
+                continue
+            for value in (candidate.get("id"), candidate.get("like_target_id")):
+                tweet_id = str(value)
+                if tweet_id.isascii() and tweet_id.isdigit():
+                    by_id.setdefault(tweet_id, path.stem)
+    return by_id
 
 
 def _mark_week(path: Path, week: str) -> None:
