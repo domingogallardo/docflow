@@ -47,20 +47,6 @@ This file stores stable, reusable operational notes for future agent runs.
 - `utils/static/article.js` restores the saved reading position only when the URL has no explicit hash target; highlight hashes must win over scroll resume.
 - `utils/docflow_server.py` serves the PDF viewer and `/api/pdf-page`; rendering prefers PyMuPDF and falls back to Poppler `pdftoppm`.
 
-### Highlight-First List Behavior
-
-- Shared list-page toggle behavior lives in `utils/build_browse_index.py` (`_site/assets/browse-sort.js`).
-- Browser persistence for the toggle uses localStorage key `docflow.highlight-sort`; keep that key stable unless you intentionally migrate saved UI state.
-- Highlight ordering metadata comes from `utils/highlight_store.py`:
-  - `latest_highlight_epoch(...)` uses the newest per-highlight `created_at`.
-  - Fall back to payload `updated_at` when legacy highlights do not carry `created_at`.
-- List rows expose `data-dg-highlight-last`; with `Highlight: on`, highlighted files are sorted before non-highlighted files and then by most recent highlight descending.
-- `Done` is special: regrouping by latest highlight year is rendered server-side in `utils/build_done_index.py` as an alternate view, because year headers cannot be safely recomputed by the generic client-side sorter alone.
-- Expected `Done` behavior with `Highlight: on`:
-  - Re-highlighted items from older library years surface under the current highlight year.
-  - Items highlighted in an older year stay under that older highlight year.
-  - With `Highlight: off`, `Done` returns to the normal `done_at` grouping/order.
-
 ### Daily Highlights Report
 
 - Canonical generator: `utils/build_daily_highlights_report.py`.
@@ -140,13 +126,6 @@ This file stores stable, reusable operational notes for future agent runs.
 - `utils/clipboard_cleaner.py` is the source of truth for HTML-to-Markdown cleanup behavior.
 - Keyboard shortcut mapping (for example `cmd+shift+L`) is managed outside this repo; only the executable command is versioned here.
 - If cleanup behavior changes, update `tests/test_clipboard_cleaner.py` accordingly.
-
-### Client-Side Sort Direction For Kanban Lists
-
-- List pages using `assets/browse-sort.js` are reordered client-side on `DOMContentLoaded` using `data-dg-sort-mtime`.
-- Default direction is descending (`newest first`) unless the page sets `data-dg-sort-direction="asc"` on the `data-dg-sort-toggle` element.
-- For `Reading` (`newest first`), server-side ordering and `data-dg-sort-direction` must both remain descending. Reading activity uses `docflow_last_read` from the paired Markdown front matter when present, otherwise `reading_at`.
-- After changing sort behavior in `utils/build_browse_index.py`, regenerate browse assets (`python utils/build_browse_index.py --base-dir "<BASE_DIR>"`) so `_site/assets/browse-sort.js` is updated.
 
 ### Daily Tweet Consolidation Rendering
 

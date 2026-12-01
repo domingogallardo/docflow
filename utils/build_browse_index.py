@@ -42,7 +42,7 @@ from utils.site_paths import (
     viewer_url_for_rel_path,
 )
 from utils.article_preview import preview_attributes, preview_head, summary_for_path
-from utils.highlight_store import highlight_status_for_path
+from utils.highlight_store import has_highlights_for_path
 from utils.markdown_utils import split_front_matter
 from utils.post_topics import load_browse_topics
 from utils.reading_position_store import reading_positions_state_root
@@ -239,7 +239,6 @@ class BrowseEntry:
     icon: str
     rel_path: str | None = None
     highlighted: bool = False
-    highlight_last_epoch: float | None = None
     sort_mtime: float | None = None
     temporal_epoch: float | None = None
     item_count: int | None = None
@@ -276,28 +275,15 @@ def _icon_for_filename(name: str) -> str:
     return ""
 
 
-def _browse_highlight_button() -> str:
-    return (
-        "<button type='button' class='dg-sort-toggle' data-dg-sort-toggle aria-pressed='false'>"
-        "Highlight: off</button>"
-    )
-
-
 def _browse_controls_html(filter_pool: list[str]) -> str:
-    buttons = [
-        _browse_highlight_button()
-    ]
-    buttons.append(
+    return (
         "<span class='dg-content-filter-slot' "
         f"data-dg-content-filter-pool='{html.escape(json.dumps(filter_pool, ensure_ascii=False, separators=(',', ':')), quote=True)}' "
         f"data-dg-content-filter-count='{CONTENT_FILTER_BUTTON_COUNT}'></span>"
-    )
-    buttons.append(
         "<button type='button' class='dg-content-filter-random' data-dg-content-filter-random "
         "aria-label='Random content filters' title='Random content filters'>🎲</button>"
+        "<span class='dg-filter-summary' data-dg-filter-summary aria-live='polite'></span>"
     )
-    buttons.append("<span class='dg-filter-summary' data-dg-filter-summary aria-live='polite'></span>")
-    return "".join(buttons)
 
 
 def _post_topic_controls(
@@ -306,7 +292,7 @@ def _post_topic_controls(
     if not any(not entry.is_dir for entry in entries):
         return ""
     topics = {topic for entry in entries for topic in entry.filter_terms}
-    buttons = [_browse_highlight_button()]
+    buttons: list[str] = []
     topic_slots = POST_TOPIC_BUTTON_LIMIT - int(OTHER_POST_TOPIC in topics)
     catalog_count = 0
     labels = {**labels, OTHER_POST_TOPIC: "Otros"}
@@ -326,7 +312,7 @@ def _post_topic_controls(
             )
     if catalog_count > topic_slots:
         buttons.insert(
-            1,
+            0,
             "<button type='button' class='dg-content-filter' data-dg-all-post-topics "
             "aria-pressed='false'>Todos los temas</button>",
         )
@@ -889,13 +875,6 @@ def _entries_with_content_filter_terms(entries: list[BrowseEntry], filter_pool: 
     ]
 
 
-def _highlight_status(base_dir: Path, rel_path: str) -> tuple[bool, float | None]:
-    low_name = Path(rel_path).name.lower()
-    if not low_name.endswith((".html", ".htm")):
-        return False, None
-    return highlight_status_for_path(base_dir, rel_path)
-
-
 def _entry_classes(entry: BrowseEntry) -> str:
     classes: list[str] = []
     if entry.highlighted:
@@ -913,17 +892,10 @@ def _render_entry(entry: BrowseEntry) -> str:
         + entry.icon
     )
     cls_attr = _entry_classes(entry)
-    attr_bits = [
-        "data-dg-sortable='1'",
-        f"data-dg-highlighted='{'1' if entry.highlighted else '0'}'",
-        f"data-dg-highlight-last='{(entry.highlight_last_epoch or 0):.6f}'",
-        f"data-dg-sort-mtime='{_sort_mtime(entry):.6f}'",
-        f"data-dg-name='{html.escape(entry.name.lower(), quote=True)}'",
-        "data-dg-filter-terms='"
-        + html.escape(json.dumps(entry.filter_terms, ensure_ascii=False, separators=(",", ":")), quote=True)
-        + "'",
-    ]
-    attrs = f"{cls_attr} " + " ".join(attr_bits) if cls_attr else " " + " ".join(attr_bits)
+    attrs = f"{cls_attr} data-dg-sort-mtime='{_sort_mtime(entry):.6f}'"
+    if not entry.is_dir:
+        terms = json.dumps(entry.filter_terms, ensure_ascii=False, separators=(",", ":"))
+        attrs += f" data-dg-filter-terms='{html.escape(terms, quote=True)}'"
     return (
         f"<li{attrs}><span>{prefix}<a href=\"{entry.href}\"{preview_attributes(entry.summary)}>{esc_name}</a>{count_html}</span></li>"
     )
@@ -992,10 +964,9 @@ def _base_head(title: str) -> str:
         ".dg-search-results{list-style:none;padding-left:0;margin:6px 0 0}"
         ".dg-search-results li{margin:3px 0}"
         ".dg-search-folder{color:#666;margin-left:6px}"
-        ".dg-sort-toggle,.dg-content-filter,.dg-content-filter-random{padding:2px 8px;border:1px solid #ccc;border-radius:6px;background:#f7f7f7;color:#333;font:12px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;cursor:pointer}"
-        ".dg-sort-toggle.is-active{border-color:#c8a400;background:#fff6e5}"
+        ".dg-content-filter,.dg-content-filter-random{padding:2px 8px;border:1px solid #ccc;border-radius:6px;background:#f7f7f7;color:#333;font:12px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;cursor:pointer}"
         ".dg-content-filter.is-active{border-color:#0a7;background:#eaf8f2}"
-        ".dg-sort-toggle[disabled],.dg-content-filter[disabled],.dg-content-filter-random[disabled]{opacity:.55;cursor:default}"
+        ".dg-content-filter[disabled],.dg-content-filter-random[disabled]{opacity:.55;cursor:default}"
         ".dg-filter-summary{color:#666;font:12px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial}"
         ".dg-time-heading[hidden],.dg-time-section[hidden],.dg-index li[hidden]{display:none!important}"
         ".dg-parent-index{list-style:none;padding-left:0;margin:0 0 8px}"
@@ -1710,7 +1681,7 @@ def _scan_directory(
                     temporal_epoch = post_epoch
                 else:
                     filter_text = _cached_filter_data_for_path(abs_path, rel, filter_source_cache)
-                highlighted, highlight_last_epoch = _highlight_status(base_dir, rel)
+                highlighted = has_highlights_for_path(base_dir, rel)
                 entries.append(
                     BrowseEntry(
                         name=name,
@@ -1721,7 +1692,6 @@ def _scan_directory(
                         icon=_icon_for_filename(name),
                         rel_path=rel,
                         highlighted=highlighted,
-                        highlight_last_epoch=highlight_last_epoch,
                         temporal_epoch=temporal_epoch,
                         summary=summary_for_path(abs_path),
                         filter_text=filter_text,
@@ -2176,7 +2146,6 @@ def ensure_assets(base_dir: Path) -> None:
     return Number.isFinite(num) ? num : 0;
   }
 
-  const highlightPreferenceKey = 'docflow.highlight-sort';
   const contentFilterPreferencePrefix = 'docflow.content-filter.';
   const contentFilterSamplePrefix = 'docflow.content-filter-sample.';
   const listScrollPositionPrefix = 'docflow.list-scroll.';
@@ -2184,20 +2153,6 @@ def ensure_assets(base_dir: Path) -> None:
   try {
     if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
   } catch (error) {}
-
-  function loadHighlightPreference() {
-    try {
-      return window.localStorage.getItem(highlightPreferenceKey) === 'on';
-    } catch (error) {
-      return false;
-    }
-  }
-
-  function saveHighlightPreference(highlightsFirst) {
-    try {
-      window.localStorage.setItem(highlightPreferenceKey, highlightsFirst ? 'on' : 'off');
-    } catch (error) {}
-  }
 
   function filterDirectoryPath() {
     const path = window.location.pathname;
@@ -2331,12 +2286,6 @@ def ensure_assets(base_dir: Path) -> None:
     } catch (error) {}
   }
 
-  function syncToggleState(toggle, highlightsFirst) {
-    toggle.textContent = highlightsFirst ? 'Highlight: on' : 'Highlight: off';
-    toggle.classList.toggle('is-active', highlightsFirst);
-    toggle.setAttribute('aria-pressed', highlightsFirst ? 'true' : 'false');
-  }
-
   function normalizeText(value) {
     return String(value || '')
       .normalize('NFD')
@@ -2443,68 +2392,9 @@ def ensure_assets(base_dir: Path) -> None:
     });
   }
 
-  function compareEntries(a, b, highlightsFirst, sortDirection) {
-    if (highlightsFirst) {
-      const aHl = a.dataset.dgHighlighted === '1' ? 0 : 1;
-      const bHl = b.dataset.dgHighlighted === '1' ? 0 : 1;
-      if (aHl !== bHl) return aHl - bHl;
-
-      if (aHl === 0) {
-        const aLast = asNumber(a.dataset.dgHighlightLast);
-        const bLast = asNumber(b.dataset.dgHighlightLast);
-        if (aLast !== bLast) return bLast - aLast;
-      }
-    }
-
-    const aSort = asNumber(a.dataset.dgSortMtime);
-    const bSort = asNumber(b.dataset.dgSortMtime);
-    if (aSort !== bSort) {
-      if (sortDirection === 'asc') return aSort - bSort;
-      return bSort - aSort;
-    }
-
-    const aName = a.dataset.dgName || '';
-    const bName = b.dataset.dgName || '';
-    return aName.localeCompare(bName);
-  }
-
   document.addEventListener('DOMContentLoaded', () => {
     installListScrollPersistence();
-    const toggle = document.querySelector('[data-dg-sort-toggle]');
-    const doneDefaultView = document.querySelector('[data-dg-highlight-view="default"]');
-    const doneHighlightView = document.querySelector('[data-dg-highlight-view="highlight"]');
-    if (toggle && doneDefaultView && doneHighlightView) {
-      const hasDoneItems = !!doneDefaultView.querySelector('li[data-dg-sortable="1"]');
-      let highlightsFirst = loadHighlightPreference();
-
-      if (!hasDoneItems) {
-        syncToggleState(toggle, highlightsFirst);
-        toggle.setAttribute('disabled', '');
-        doneDefaultView.hidden = highlightsFirst;
-        doneHighlightView.hidden = !highlightsFirst;
-        scheduleListScrollRestore();
-        return;
-      }
-
-      function renderDoneViews() {
-        doneDefaultView.hidden = highlightsFirst;
-        doneHighlightView.hidden = !highlightsFirst;
-        syncToggleState(toggle, highlightsFirst);
-      }
-
-      toggle.addEventListener('click', () => {
-        if (!hasDoneItems) return;
-        highlightsFirst = !highlightsFirst;
-        saveHighlightPreference(highlightsFirst);
-        renderDoneViews();
-      });
-
-      renderDoneViews();
-      scheduleListScrollRestore();
-      return;
-    }
-
-    const lists = Array.from(document.querySelectorAll('ul.dg-index, ul.dg-done-list, ul.dg-reading-list'));
+    const lists = Array.from(document.querySelectorAll('ul.dg-index'));
     const filterSlot = document.querySelector('[data-dg-content-filter-pool]');
     const randomFiltersButton = document.querySelector('[data-dg-content-filter-random]');
     const shufflePostTopicsButton = document.querySelector('[data-dg-shuffle-post-topics]');
@@ -2514,7 +2404,7 @@ def ensure_assets(base_dir: Path) -> None:
     renderSuggestedFilters(filterSlot, savedFilterTerms, reuseStoredSample);
     let filterButtons = Array.from(document.querySelectorAll('[data-dg-content-filter]'));
     const filterSummary = document.querySelector('[data-dg-filter-summary]');
-    if (!toggle || lists.length === 0) {
+    if (!(filterSlot || filterButtons.length || randomPostButton)) {
       scheduleListScrollRestore();
       return;
     }
@@ -2522,33 +2412,20 @@ def ensure_assets(base_dir: Path) -> None:
     const groups = lists.map((list) => {
       const previous = list.previousElementSibling;
       const heading = previous && previous.classList.contains('dg-time-heading') ? previous : null;
-      const sortable = Array.from(list.querySelectorAll('li[data-dg-sortable=\"1\"]'));
-      const sortableFiles = sortable.filter((node) => {
-        const link = node.querySelector('a[href]');
-        if (!link) return false;
-        const href = (link.getAttribute('href') || '').trim();
-        return href !== '' && !href.endsWith('/');
-      });
-      return { list, heading, sortableFiles };
-    }).filter((group) => group.sortableFiles.length > 0);
+      const files = Array.from(list.querySelectorAll('li[data-dg-filter-terms]'));
+      return { list, heading, files };
+    }).filter((group) => group.files.length > 0);
 
-    let highlightsFirst = loadHighlightPreference();
     let activeFilterKey = '';
     const randomPostCandidates = [];
 
     if (groups.length === 0) {
-      syncToggleState(toggle, highlightsFirst);
-      toggle.setAttribute('disabled', '');
       filterButtons.forEach((button) => button.setAttribute('disabled', ''));
       if (randomFiltersButton) randomFiltersButton.setAttribute('disabled', '');
       if (randomPostButton) randomPostButton.disabled = true;
       scheduleListScrollRestore();
       return;
     }
-
-    const defaultSortDirection = (toggle.getAttribute('data-dg-sort-direction') || 'desc').toLowerCase() === 'asc'
-      ? 'asc'
-      : 'desc';
 
     if (savedFilterTerms) {
       const savedButton = filterButtons.find(
@@ -2576,7 +2453,7 @@ def ensure_assets(base_dir: Path) -> None:
 
       for (const group of groups) {
         let groupVisible = 0;
-        for (const node of group.sortableFiles) {
+        for (const node of group.files) {
           totalCount += 1;
           const isVisible = matchesFilterTerms(contentTermsForNode(node), terms);
           node.hidden = !isVisible;
@@ -2604,25 +2481,6 @@ def ensure_assets(base_dir: Path) -> None:
         filterSummary.textContent = terms.length > 0 ? `${visibleCount}/${totalCount} matches` : '';
       }
     }
-
-    function renderOrder() {
-      for (const group of groups) {
-        const sorted = [...group.sortableFiles].sort((a, b) =>
-          compareEntries(a, b, highlightsFirst, defaultSortDirection)
-        );
-        for (const node of sorted) {
-          group.list.appendChild(node);
-        }
-      }
-      syncToggleState(toggle, highlightsFirst);
-      applyContentFilter();
-    }
-
-    toggle.addEventListener('click', () => {
-      highlightsFirst = !highlightsFirst;
-      saveHighlightPreference(highlightsFirst);
-      renderOrder();
-    });
 
     function bindFilterButtons() {
       for (const button of filterButtons) {
@@ -2706,11 +2564,11 @@ def ensure_assets(base_dir: Path) -> None:
         renderSuggestedFilters(filterSlot, '', false);
         filterButtons = Array.from(document.querySelectorAll('[data-dg-content-filter]'));
         bindFilterButtons();
-        renderOrder();
+        applyContentFilter();
       });
     }
 
-    renderOrder();
+    applyContentFilter();
     scheduleListScrollRestore();
   });
 })();

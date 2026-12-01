@@ -5,6 +5,7 @@ from utils import build_reading_index
 from utils import highlight_store
 from utils import site_state
 
+
 def test_write_site_reading_index_uses_reading_state(tmp_path: Path):
     base = tmp_path / "base"
     posts = base / "Posts" / "Posts 2026"
@@ -14,7 +15,7 @@ def test_write_site_reading_index_uses_reading_state(tmp_path: Path):
     html.write_text("<html><body>Doc</body></html>", encoding="utf-8")
 
     site_state.set_reading_path(base, "Posts/Posts 2026/doc.html")
-    saved_highlights = highlight_store.save_highlights_for_path(
+    highlight_store.save_highlights_for_path(
         base,
         "Posts/Posts 2026/doc.html",
         {
@@ -36,15 +37,8 @@ def test_write_site_reading_index_uses_reading_state(tmp_path: Path):
     assert "<title>Reading (1)</title>" in content
     assert "<h1>Reading (1)</h1>" in content
     assert "🟡 highlight" in content
-    assert "data-dg-sort-toggle" in content
-    assert 'data-dg-sort-direction="desc"' in content
-    assert "Highlight: off" in content
-    assert "data-dg-sortable='1'" in content
-    assert "data-dg-highlighted='1'" in content
-    assert f"data-dg-highlight-last='{highlight_store.latest_highlight_epoch(saved_highlights):.6f}'" in content
-    assert "data-dg-sort-mtime=" in content
-    assert '<script src="/assets/browse-sort.js?v=20261130-all-topics" defer></script>' in content
-    assert "🟡" in content
+    assert '<script src="/assets/browse-sort.js?v=20261130-list-filters" defer></script>' in content
+    assert 'class="file-icon hl-icon"' in content
     assert "Posts/Posts 2026/doc.html" not in content
 
 def test_site_reading_orders_by_reading_time(tmp_path: Path, monkeypatch):

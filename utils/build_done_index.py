@@ -17,7 +17,7 @@ if __package__ in (None, ""):
         sys.path.insert(0, str(_REPO_ROOT))
 
 from utils.article_preview import preview_attributes, preview_head, summary_for_path
-from utils.highlight_store import highlight_status_for_path
+from utils.highlight_store import has_highlights_for_path
 from utils.site_paths import (
     viewer_url_for_rel_path,
     resolve_base_dir,
@@ -40,10 +40,7 @@ DONE_BASE_STYLE = (
     ".dg-time-heading{margin:14px 0 6px;font-size:1rem;font-weight:600;color:#555}"
     ".dg-nav{color:#666;font:13px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;margin-bottom:8px}"
     ".dg-nav a{text-decoration:none;color:#0a7}"
-    ".dg-legendbar{display:flex;align-items:center;justify-content:flex-start;gap:6px;flex-wrap:wrap;margin-bottom:8px}"
     ".dg-legend{color:#666;font:13px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial}"
-    ".dg-sort-toggle{padding:2px 8px;border:1px solid #ccc;border-radius:6px;background:#f7f7f7;color:#333;font:12px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;cursor:pointer}"
-    ".dg-sort-toggle.is-active{border-color:#c8a400;background:#fff6e5}"
     ".dg-actions{display:inline-flex;gap:6px}"
     ".dg-actions button{padding:2px 6px;border:1px solid #ccc;border-radius:6px;background:#f7f7f7;color:#333;font:12px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;cursor:pointer}"
     ".file-icon{font-size:0.85em;vertical-align:baseline;display:inline-block;transform:translateY(-0.05em)}"
@@ -73,7 +70,6 @@ class SiteDoneItem(NamedTuple):
     sort_mtime: float
     group_year: str
     highlighted: bool
-    highlight_last_epoch: float | None
     summary: str = ""
 
 
@@ -84,12 +80,6 @@ def _icon_for(name: str) -> str:
     if lower.endswith((".html", ".htm")):
         return '<span class="file-icon html-icon" aria-hidden="true">📄</span> '
     return ""
-
-
-def _site_highlight_status(base_dir: Path, rel_path: str) -> tuple[bool, float | None]:
-    if not Path(rel_path).name.lower().endswith((".html", ".htm")):
-        return False, None
-    return highlight_status_for_path(base_dir, rel_path)
 
 
 def _done_at_to_epoch(value: object) -> float | None:
@@ -159,49 +149,25 @@ def _year_label_order(year: str) -> tuple[int, str]:
         return (10000, year)
 
 
-def _default_done_group(item: SiteDoneItem) -> tuple[int, str]:
+def _done_group(item: SiteDoneItem) -> tuple[int, str]:
     if item.group_year.isdigit() and _year_from_epoch(item.sort_mtime) != item.group_year:
         return _year_label_order(item.group_year)
     return _temporal_label_for_epoch(item.sort_mtime, item.group_year)
 
 
-def _highlight_done_group(item: SiteDoneItem) -> tuple[int, str]:
-    if item.highlighted and item.highlight_last_epoch is not None:
-        fallback_year = _year_from_epoch(item.highlight_last_epoch)
-        return _temporal_label_for_epoch(item.highlight_last_epoch, fallback_year)
-    return _default_done_group(item)
-
-
-def _render_done_sections(
-    items: list[SiteDoneItem],
-    *,
-    highlight_mode: bool,
-    hidden: bool,
-) -> str:
+def _render_done_sections(items: list[SiteDoneItem]) -> str:
     if not items:
-        hidden_attr = " hidden" if hidden else ""
-        return f'<div class="dg-done-sections" data-dg-highlight-view="{"highlight" if highlight_mode else "default"}"{hidden_attr}><ul class="dg-done-list"></ul></div>'
+        return '<ul class="dg-done-list"></ul>'
 
     grouped: dict[str, tuple[int, list[SiteDoneItem]]] = {}
     for item in items:
-        group_order, label = _highlight_done_group(item) if highlight_mode else _default_done_group(item)
+        group_order, label = _done_group(item)
         if label not in grouped:
             grouped[label] = (group_order, [])
         grouped[label][1].append(item)
 
     sections: list[str] = []
     for label, (_, year_items) in sorted(grouped.items(), key=lambda item: (item[1][0], item[0].lower())):
-        if highlight_mode:
-            year_items = sorted(
-                year_items,
-                key=lambda item: (
-                    0 if item.highlighted else 1,
-                    -(item.highlight_last_epoch or 0),
-                    -item.sort_mtime,
-                    item.name.lower(),
-                ),
-            )
-
         lines: list[str] = [
             f'<h2 class="dg-year dg-time-heading">{html.escape(label)}</h2>',
             '<ul class="dg-done-list">',
@@ -212,23 +178,13 @@ def _render_done_sections(
             hl_icon = '<span class="file-icon hl-icon" aria-hidden="true">🟡</span> ' if item.highlighted else ""
             esc_name = html.escape(item.name)
             row_class = ' class="dg-hl"' if item.highlighted else ""
-            row_attrs = (
-                "data-dg-sortable='1' "
-                f"data-dg-highlighted='{'1' if item.highlighted else '0'}' "
-                f"data-dg-highlight-last='{(item.highlight_last_epoch or 0):.6f}' "
-                f"data-dg-group-year='{html.escape(item.group_year, quote=True)}' "
-                f"data-dg-sort-mtime='{item.sort_mtime:.6f}' "
-                f"data-dg-name='{html.escape(item.name.lower(), quote=True)}'"
-            )
             lines.append(
-                f'<li{row_class} {row_attrs}><span>{hl_icon}{icon}<a href="{href}"{preview_attributes(item.summary)}>{esc_name}</a></span></li>'
+                f'<li{row_class}><span>{hl_icon}{icon}<a href="{href}"{preview_attributes(item.summary)}>{esc_name}</a></span></li>'
             )
         lines.append("</ul>")
         sections.append("\n".join(lines))
 
-    hidden_attr = " hidden" if hidden else ""
-    view_name = "highlight" if highlight_mode else "default"
-    return f'<div class="dg-done-sections" data-dg-highlight-view="{view_name}"{hidden_attr}>' + "\n".join(sections) + "</div>"
+    return "\n".join(sections)
 
 
 def collect_site_done_items(base_dir: Path) -> list[SiteDoneItem]:
@@ -253,7 +209,7 @@ def collect_site_done_items(base_dir: Path) -> list[SiteDoneItem]:
         display_mtime = st.st_mtime
         effective_mtime = done_mtime if done_mtime is not None else display_mtime
         group_year = _year_from_epoch(done_mtime) if done_mtime is not None else _year_for_item(rel)
-        highlighted, highlight_last_epoch = _site_highlight_status(base_dir, rel)
+        highlighted = has_highlights_for_path(base_dir, rel)
         items.append(
             SiteDoneItem(
                 summary=summary_for_path(abs_path),
@@ -263,7 +219,6 @@ def collect_site_done_items(base_dir: Path) -> list[SiteDoneItem]:
                 sort_mtime=effective_mtime,
                 group_year=group_year,
                 highlighted=highlighted,
-                highlight_last_epoch=highlight_last_epoch,
             )
         )
 
@@ -272,13 +227,6 @@ def collect_site_done_items(base_dir: Path) -> list[SiteDoneItem]:
 
 
 def build_site_done_html(items: list[SiteDoneItem]) -> str:
-    list_html = "\n".join(
-        [
-            _render_done_sections(items, highlight_mode=False, hidden=False),
-            _render_done_sections(items, highlight_mode=True, hidden=True),
-        ]
-    )
-
     return (
         '<!DOCTYPE html><html><head><meta charset="utf-8">'
         f'<meta name="viewport" content="{DONE_VIEWPORT}">'
@@ -288,8 +236,8 @@ def build_site_done_html(items: list[SiteDoneItem]) -> str:
         "<title>Done</title></head><body>"
         '<div class="dg-nav"><a href="/index.html">Home</a> · <a href="/browse/">Browse</a> · <a href="/reading/">Reading</a> · <a href="/done/">Done</a></div>'
         '<h1>Done</h1>'
-        '<div class="dg-legendbar"><div class="dg-legend">🟡 highlight</div><button type="button" class="dg-sort-toggle" data-dg-sort-toggle aria-pressed="false">Highlight: off</button></div><hr>'
-        + list_html
+        '<div class="dg-legend">🟡 highlight</div><hr>'
+        + _render_done_sections(items)
         + "</body></html>"
     )
 

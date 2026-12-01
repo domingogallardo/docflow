@@ -17,7 +17,7 @@ if __package__ in (None, ""):
         sys.path.insert(0, str(_REPO_ROOT))
 
 from utils.article_preview import preview_attributes, preview_head, summary_for_path
-from utils.highlight_store import highlight_status_for_path
+from utils.highlight_store import has_highlights_for_path
 from utils.markdown_utils import split_front_matter
 from utils.site_paths import (
     viewer_url_for_rel_path,
@@ -40,10 +40,7 @@ READING_BASE_STYLE = (
     ".dg-reading-list li{padding:2px 6px;border-radius:6px;margin:2px 0;display:flex;justify-content:space-between;gap:10px;align-items:center}"
     ".dg-nav{color:#666;font:13px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;margin-bottom:8px}"
     ".dg-nav a{text-decoration:none;color:#0a7}"
-    ".dg-legendbar{display:flex;align-items:center;justify-content:flex-start;gap:6px;flex-wrap:wrap;margin-bottom:8px}"
     ".dg-legend{color:#666;font:13px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;margin-bottom:8px}"
-    ".dg-sort-toggle{padding:2px 8px;border:1px solid #ccc;border-radius:6px;background:#f7f7f7;color:#333;font:12px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;cursor:pointer}"
-    ".dg-sort-toggle.is-active{border-color:#c8a400;background:#fff6e5}"
     ".dg-actions{display:inline-flex;gap:6px}"
     ".dg-actions button{padding:2px 6px;border:1px solid #ccc;border-radius:6px;background:#f7f7f7;color:#333;font:12px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;cursor:pointer}"
     ".file-icon{font-size:0.85em;vertical-align:baseline;display:inline-block;transform:translateY(-0.05em)}"
@@ -56,7 +53,6 @@ class SiteReadingItem(NamedTuple):
     mtime: float
     sort_mtime: float
     highlighted: bool
-    highlight_last_epoch: float | None
     summary: str = ""
 
 
@@ -67,12 +63,6 @@ def _icon_for(name: str) -> str:
     if lower.endswith((".html", ".htm")):
         return '<span class="file-icon html-icon" aria-hidden="true">📄</span> '
     return ""
-
-
-def _site_highlight_status(base_dir: Path, rel_path: str) -> tuple[bool, float | None]:
-    if not Path(rel_path).name.lower().endswith((".html", ".htm")):
-        return False, None
-    return highlight_status_for_path(base_dir, rel_path)
 
 
 def _iso_to_epoch(value: object) -> float | None:
@@ -132,7 +122,7 @@ def collect_site_reading_items(base_dir: Path) -> list[SiteReadingItem]:
         display_mtime = st.st_mtime
         activity_times = [value for value in (reading_mtime, last_read_mtime) if value is not None]
         effective_mtime = max(activity_times) if activity_times else display_mtime
-        highlighted, highlight_last_epoch = _site_highlight_status(base_dir, rel)
+        highlighted = has_highlights_for_path(base_dir, rel)
         items.append(
             SiteReadingItem(
                 summary=summary_for_path(abs_path),
@@ -141,7 +131,6 @@ def collect_site_reading_items(base_dir: Path) -> list[SiteReadingItem]:
                 mtime=display_mtime,
                 sort_mtime=effective_mtime,
                 highlighted=highlighted,
-                highlight_last_epoch=highlight_last_epoch,
             )
         )
 
@@ -160,15 +149,8 @@ def build_site_reading_html(items: list[SiteReadingItem]) -> str:
             icon = _icon_for(item.name)
             hl_icon = '<span class="file-icon hl-icon" aria-hidden="true">🟡</span> ' if item.highlighted else ""
             esc_name = html.escape(item.name)
-            row_attrs = (
-                "data-dg-sortable='1' "
-                f"data-dg-highlighted='{'1' if item.highlighted else '0'}' "
-                f"data-dg-highlight-last='{(item.highlight_last_epoch or 0):.6f}' "
-                f"data-dg-sort-mtime='{item.sort_mtime:.6f}' "
-                f"data-dg-name='{html.escape(item.name.lower(), quote=True)}'"
-            )
             lines.append(
-                f'<li {row_attrs}><span>{hl_icon}{icon}<a href="{href}"{preview_attributes(item.summary)}>{esc_name}</a></span></li>'
+                f'<li><span>{hl_icon}{icon}<a href="{href}"{preview_attributes(item.summary)}>{esc_name}</a></span></li>'
             )
         lines.append("</ul>")
         list_html = "\n".join(lines)
@@ -182,7 +164,7 @@ def build_site_reading_html(items: list[SiteReadingItem]) -> str:
         f"<title>{title}</title></head><body>"
         '<div class="dg-nav"><a href="/index.html">Home</a> · <a href="/browse/">Browse</a> · <a href="/reading/">Reading</a> · <a href="/done/">Done</a></div>'
         f"<h1>{title}</h1>"
-        '<div class="dg-legendbar"><div class="dg-legend">🟡 highlight</div><button type="button" class="dg-sort-toggle" data-dg-sort-toggle data-dg-sort-direction="desc" aria-pressed="false">Highlight: off</button></div><hr>'
+        '<div class="dg-legend">🟡 highlight</div><hr>'
         + list_html
         + "</body></html>"
     )

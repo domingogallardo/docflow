@@ -10,7 +10,7 @@ from urllib.parse import quote, unquote
 
 BASE_DIR_ENV = "DOCFLOW_BASE_DIR"
 STATIC_ASSET_VERSION = "20261104-link-colors"
-BROWSE_SORT_ASSET_VERSION = "20261130-all-topics"
+BROWSE_SORT_ASSET_VERSION = "20261130-list-filters"
 
 
 class PathValidationError(ValueError):

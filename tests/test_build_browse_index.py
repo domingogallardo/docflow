@@ -72,7 +72,7 @@ def test_build_browse_site_generates_indexes_and_actions(tmp_path: Path):
     stale_incoming.mkdir(parents=True)
     (stale_incoming / "index.html").write_text("<p>stale incoming</p>", encoding="utf-8")
 
-    saved_highlights = highlight_store.save_highlights_for_path(
+    highlight_store.save_highlights_for_path(
         base,
         "Posts/Posts 2026/doc.html",
         {
@@ -132,19 +132,7 @@ def test_build_browse_site_generates_indexes_and_actions(tmp_path: Path):
     browse_sort_content = browse_sort_js.read_text(encoding="utf-8")
     assert "window.addEventListener('pageshow'" in browse_sort_content
     assert "back_forward" in browse_sort_content
-    assert "const sortableFiles = sortable.filter" in browse_sort_content
-    assert "!href.endsWith('/')" in browse_sort_content
-    assert "ul.dg-index, ul.dg-done-list, ul.dg-reading-list" in browse_sort_content
-    assert "data-dg-sort-direction" in browse_sort_content
-    assert "defaultSortDirection" in browse_sort_content
-    assert 'data-dg-highlight-view="default"' in browse_sort_content
-    assert "renderDoneViews" in browse_sort_content
-    assert "highlightPreferenceKey = 'docflow.highlight-sort'" in browse_sort_content
-    assert "window.localStorage.getItem(highlightPreferenceKey) === 'on'" in browse_sort_content
-    assert "window.localStorage.setItem(highlightPreferenceKey, highlightsFirst ? 'on' : 'off')" in browse_sort_content
-    assert "syncToggleState(toggle, highlightsFirst)" in browse_sort_content
-    assert "dataset.dgHighlightLast" in browse_sort_content
-    assert "bLast - aLast" in browse_sort_content
+    assert "li[data-dg-filter-terms]" in browse_sort_content
     assert "data-dg-content-filter" in browse_sort_content
     assert "data-dg-content-filter-pool" in browse_sort_content
     assert "activeFilterKey" in browse_sort_content
@@ -194,20 +182,15 @@ def test_build_browse_site_generates_indexes_and_actions(tmp_path: Path):
     assert "🔥" not in content
     assert "🟡" in content
     assert "doc.md" not in content
-    assert "data-dg-sort-toggle" in content
-    assert "Highlight: off" in content
     assert "<div class='dg-legend'>🟡 highlight</div>" not in content
     assert "data-dg-content-filter-pool=" not in content
     assert "data-dg-content-filter-random" not in content
     assert "data-dg-content-filter=" not in content
     assert 'data-dg-summary="AI math note about Python and Spain."' in content
     assert "data-dg-filter-summary" not in content
-    assert "data-dg-sortable='1'" in content
     assert "data-dg-working" not in content
     assert "data-dg-done" not in content
-    assert "data-dg-highlighted='1'" in content
-    assert f"data-dg-highlight-last='{highlight_store.latest_highlight_epoch(saved_highlights):.6f}'" in content
-    assert "<script src='/assets/browse-sort.js?v=20261130-all-topics' defer></script>" in content
+    assert "<script src='/assets/browse-sort.js?v=20261130-list-filters' defer></script>" in content
     assert 'data-api-action="to-reading"' not in content
     assert '/posts/raw/Posts%202026/doc.html' in content
 
@@ -219,7 +202,6 @@ def test_build_browse_site_generates_indexes_and_actions(tmp_path: Path):
     browse_home_content = browse_home.read_text(encoding="utf-8")
     assert "Incoming" not in browse_home_content
     assert "🟡 highlight" not in browse_home_content
-    assert "data-dg-sort-toggle" not in browse_home_content
     assert "data-dg-content-filter-pool" not in browse_home_content
     assert "data-dg-content-filter-random" not in browse_home_content
     assert "data-dg-search-input" not in browse_home_content
@@ -1290,7 +1272,6 @@ def test_posts_use_only_saved_browse_topics(tmp_path, monkeypatch):
     assert not page.find("a", string="moved.html")
 
     old_page = BeautifulSoup((root / "Posts 2025/index.html").read_text(), "html.parser")
-    assert old_page.select_one("[data-dg-sort-toggle]")
     assert old_page.select_one("[data-dg-random-post]")
     assert not old_page.select_one("[data-dg-shuffle-post-topics]")
     assert not old_page.select("[data-dg-content-filter], [data-dg-content-filter-random]")
@@ -1314,7 +1295,7 @@ def test_post_topic_controls_limit_visible_buttons_with_two_dice():
     visible = page.select("button[data-dg-content-filter]:not([hidden])")
     assert len(visible) == 6
     assert visible[-1].get_text() == "Otros"
-    assert page.select_one("[data-dg-sort-toggle] + [data-dg-all-post-topics]").get_text() == "Todos los temas"
+    assert page.select_one("[data-dg-all-post-topics]").get_text() == "Todos los temas"
     assert page.select_one("[data-dg-all-post-topics]")["aria-pressed"] == "false"
     assert len(page.select("button[data-dg-post-topic][hidden]")) == 3
     assert page.select_one("button[data-dg-shuffle-post-topics]")["data-dg-shuffle-post-topics"] == "5"

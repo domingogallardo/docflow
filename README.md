@@ -70,9 +70,6 @@ Podcast snippets are typically captured in [Snipd](https://www.snipd.com) and th
 - Posts shows up to six topic buttons. **Otros** stays visible when there are reviewed posts without assignments. **🎲 Temas** shuffles the available topics while keeping the active filter. **🎲 Artículo** opens a random post from the active filter or the whole year.
 - **Todos los temas** expands the full list of topic buttons and disables **🎲 Temas** until the compact view is restored.
 - Browse categories other than Posts offer suggested filters, with a dice button to refresh them.
-- Highlight toggle on list pages, with browser-persistent state until switched back off.
-- With `Highlight: on`, highlighted items move first and are ordered by most recent highlight.
-- In `Done`, `Highlight: on` regroups items by the year of the latest highlight, so re-highlighted older items surface under the current highlight year.
 - Reading ordered by latest reading activity: `docflow_last_read` when present, otherwise `reading_at` (newest first).
 - Done ordered by `done_at` (newest first).
 - Stage transitions from the UI (`Move to Reading`, `Move to Done`, `Back to Browse`, `Reopen to Reading`).
