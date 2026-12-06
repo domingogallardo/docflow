@@ -708,9 +708,10 @@ class DocumentProcessor:
         """Process images by moving them and generating the yearly gallery."""
         return self._run_and_remember(self.image_processor.process_images)
 
-    def process_markdown(self) -> List[Path]:
+    def process_markdown(self, inputs: Iterable[Path] | None = None) -> List[Path]:
         """Process generic Markdown files."""
-        paths = self._run_and_remember(self.markdown_processor.process_markdown)
+        process = self.markdown_processor.process_markdown
+        paths = self._run_and_remember(process if inputs is None else lambda: process(inputs))
         if self.year == 2026:
             from utils.classify_post_topics_2026 import classify_ingested_posts
 

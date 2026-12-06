@@ -573,6 +573,17 @@ captures require an archived Markdown/HTML pair. See
 [iPhone capture setup](docs/iphone-captures.md) for installation, status files,
 and recovery instructions.
 
+To archive a single article immediately, run
+`bash bin/docflow.sh --article-url 'https://example.com/article'`. The command
+uses the shared Docflow lock, converts only the requested article, verifies the
+archived Markdown and HTML, and refreshes the intranet indexes. It does not
+write to `links.txt` or the iCloud capture queue.
+
+The private stdio MCP in `docflow_mcp.py` exposes this operation as
+`guardar_articulo(url)`. Install `requirements-mcp.txt` in a dedicated Python
+virtual environment and run the server with that interpreter. The pipeline
+still uses `PYTHON_BIN` and `DOCFLOW_BASE_DIR` from `~/.docflow_env`.
+
 3. Build local intranet pages manually:
 
 ```bash

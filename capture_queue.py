@@ -81,7 +81,8 @@ def document_index(base_dir: Path) -> tuple[dict[str, Path], dict[str, Path]]:
             meta, _ = U.split_front_matter(path.read_text(encoding="utf-8", errors="replace"))
             if not meta:
                 continue
-            for key in ("docflow-source-url", "source_url", "docflow-final-url", "docflow-original-url"):
+            for key in ("docflow-source-url", "source_url", "docflow-final-url", "docflow-original-url",
+                        "docflow_final_url", "docflow_original_url"):
                 if meta.get(key):
                     by_url[meta[key]] = path
             if meta.get("docflow-capture-id"):

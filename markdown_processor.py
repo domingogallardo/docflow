@@ -33,11 +33,12 @@ class MarkdownProcessor:
         self.title_updater = TitleAIUpdater(openai_client)
         self.summary_updater = SummaryAIUpdater(openai_client)
 
-    def process_markdown(self) -> List[Path]:
+    def process_markdown(self, paths: Iterable[Path] | None = None) -> List[Path]:
         """Convert Markdown to HTML and route each file to its yearly destination."""
+        candidates = self.incoming_dir.glob("*.md") if paths is None else paths
         incoming_markdown = [
             path
-            for path in self.incoming_dir.glob("*.md")
+            for path in candidates
             if path.is_file()
         ]
         transcript_files = [

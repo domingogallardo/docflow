@@ -55,7 +55,12 @@ done
 echo "[$(date -Iseconds)] Docflow: year=${YEAR} (${YEAR_SOURCE})"
 
 set +e
-"${PYTHON_BIN}" process_documents.py "$@"
+if [ "${1:-}" = "--article-url" ]; then
+  shift
+  "${PYTHON_BIN}" archive_article.py "$@"
+else
+  "${PYTHON_BIN}" process_documents.py "$@"
+fi
 status=$?
 set -e
 
