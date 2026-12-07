@@ -584,6 +584,21 @@ The private stdio MCP in `docflow_mcp.py` exposes this operation as
 virtual environment and run the server with that interpreter. The pipeline
 still uses `PYTHON_BIN` and `DOCFLOW_BASE_DIR` from `~/.docflow_env`.
 
+For a direct PDF download, use `guardar_pdf(url, titulo=None)` in the MCP or
+`bash bin/docflow.sh --pdf-url --title 'My PDF title' 'https://example.com/report.pdf'`.
+Docflow archives the PDF and its Markdown sidecar, then returns its intranet viewer
+path. Omitting the title uses the download filename or the URL. Saving the same
+URL again returns the existing document and its title.
+
+`buscar_articulos(consulta, anio=None, limite=10)` searches the Home index for
+all query words, ignoring case and accents and favoring title matches. It
+returns the title, summary excerpt, current stage, last recorded reading,
+ingest date, and Tailscale URL. Set the HTTPS origin in
+`DOCFLOW_TAILSCALE_BASE_URL` in `~/.docflow_env`.
+`leer_articulo(referencia, desde=0)` accepts a returned route or Docflow URL
+and returns the archived Markdown body in segments with a continuation offset.
+Both queries are read-only.
+
 3. Build local intranet pages manually:
 
 ```bash

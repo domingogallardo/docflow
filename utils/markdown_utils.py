@@ -800,13 +800,15 @@ def ensure_pdf_sidecar_markdown(
     *,
     base_dir: Path | None = None,
     now: str | None = None,
+    title: str | None = None,
+    source_url: str | None = None,
 ) -> Path:
     """Create or complete a same-stem Markdown sidecar for a PDF."""
     pdf_path = Path(pdf_path)
     md_path = pdf_path.with_suffix(".md")
     existed = md_path.exists()
     original_stat = md_path.stat() if existed else None
-    title = pdf_path.stem
+    title = title or pdf_path.stem
 
     if not existed:
         md_path.write_text(f"# {title}\n\nAssociated PDF: `{pdf_path.name}`\n", encoding="utf-8")
@@ -820,6 +822,8 @@ def ensure_pdf_sidecar_markdown(
         "title": title,
         "source": "pdf",
     }
+    if source_url:
+        defaults["source_url"] = source_url
     if not existed:
         defaults["docflow_ingested_at"] = now or utc_now_iso()
     updated_md = upsert_front_matter(

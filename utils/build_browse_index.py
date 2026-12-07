@@ -14,6 +14,7 @@ import math
 import os
 import re
 import shutil
+import tempfile
 import time
 import unicodedata
 from collections import Counter
@@ -1352,10 +1353,16 @@ def _search_index_payload(search_entries: list[dict[str, str]]) -> dict[str, obj
 
 def _write_site_search_index(base_dir: Path, search_entries: list[dict[str, str]]) -> None:
     output = site_root(base_dir) / "search-index.json"
-    output.write_text(
-        json.dumps(_search_index_payload(search_entries), ensure_ascii=False, separators=(",", ":")),
-        encoding="utf-8",
-    )
+    stream = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=output.parent, delete=False)
+    temporary = Path(stream.name)
+    try:
+        with stream:
+            stream.write(json.dumps(_search_index_payload(search_entries), ensure_ascii=False, separators=(",", ":")))
+        if output.exists():
+            temporary.chmod(output.stat().st_mode & 0o777)
+        temporary.replace(output)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _search_script_html() -> str:

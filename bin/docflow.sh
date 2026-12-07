@@ -58,6 +58,9 @@ set +e
 if [ "${1:-}" = "--article-url" ]; then
   shift
   "${PYTHON_BIN}" archive_article.py "$@"
+elif [ "${1:-}" = "--pdf-url" ]; then
+  shift
+  "${PYTHON_BIN}" archive_pdf.py "$@"
 else
   "${PYTHON_BIN}" process_documents.py "$@"
 fi
