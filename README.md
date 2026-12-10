@@ -43,6 +43,8 @@ Podcast snippets are typically captured in [Snipd](https://www.snipd.com) and th
   `utils/static/article-reading/article.css` and serves it alongside Inter
   Variable and its license. Typography updates require no reprocessing of
   archived documents or regeneration of the site assets.
+- Home, Browse, Reading, and Done use the same local Inter Variable faces
+  through a separate stylesheet that keeps the listings' compact type scale.
 - PDFs listed in the intranet open through the reader route
   `/pdfs/view/...`; `/pdfs/raw/...` remains the raw PDF route.
 - The current personal deployment can run that server from a LaunchAgent, but

@@ -81,6 +81,8 @@ ARTICLE_READING_ASSET_PREFIX = "/assets/article-reading/"
 ARTICLE_READING_ASSET_DIR = Path(__file__).resolve().parent / "static" / "article-reading"
 ARTICLE_READING_ASSETS = {
     "article.css",
+    "inter.css",
+    "listings.css",
     "inter-4.1/InterVariable.woff2",
     "inter-4.1/InterVariable-Italic.woff2",
     "inter-4.1/LICENSE.txt",

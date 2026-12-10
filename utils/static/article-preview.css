@@ -16,7 +16,8 @@
   background: #fff;
   color: #222;
   box-shadow: 0 6px 24px #0003;
-  font: 14px/1.5 -apple-system, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .dg-article-preview[hidden] { display: none; }

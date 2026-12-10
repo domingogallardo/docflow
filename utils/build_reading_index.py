@@ -16,7 +16,7 @@ if __package__ in (None, ""):
     if str(_REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(_REPO_ROOT))
 
-from utils.article_preview import preview_attributes, preview_for_path, preview_head
+from utils.article_preview import preview_attributes, preview_for_path, listing_head
 from utils.highlight_store import has_highlights_for_path
 from utils.markdown_utils import split_front_matter
 from utils.site_paths import (
@@ -30,7 +30,7 @@ from utils.site_state import load_reading_state
 
 READING_VIEWPORT = "width=device-width, initial-scale=1"
 READING_BASE_STYLE = (
-    "body{margin:14px 18px;font:14px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;color:#222;"
+    "body{margin:14px 18px;font-size:14px;color:#222;"
     "-webkit-text-size-adjust:100%;text-size-adjust:100%}"
     "h1{margin:6px 0 10px;font-weight:600}"
     "h2{margin:16px 0 10px;font-weight:600}"
@@ -38,11 +38,11 @@ READING_BASE_STYLE = (
     "ul{margin-top:0}"
     ".dg-reading-list{list-style:none;padding-left:0}"
     ".dg-reading-list li{padding:2px 6px;border-radius:6px;margin:2px 0;display:flex;justify-content:space-between;gap:10px;align-items:center}"
-    ".dg-nav{color:#666;font:13px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;margin-bottom:8px}"
+    ".dg-nav{color:#666;font-size:13px;margin-bottom:8px}"
     ".dg-nav a{text-decoration:none;color:#0a7}"
-    ".dg-legend{color:#666;font:13px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;margin-bottom:8px}"
+    ".dg-legend{color:#666;font-size:13px;margin-bottom:8px}"
     ".dg-actions{display:inline-flex;gap:6px}"
-    ".dg-actions button{padding:2px 6px;border:1px solid #ccc;border-radius:6px;background:#f7f7f7;color:#333;font:12px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;cursor:pointer}"
+    ".dg-actions button{padding:2px 6px;border:1px solid #ccc;border-radius:6px;background:#f7f7f7;color:#333;font-size:12px;cursor:pointer}"
     ".file-icon{font-size:0.85em;vertical-align:baseline;display:inline-block;transform:translateY(-0.05em)}"
 )
 
@@ -159,7 +159,7 @@ def build_site_reading_html(items: list[SiteReadingItem]) -> str:
     return (
         '<!DOCTYPE html><html><head><meta charset="utf-8">'
         f'<meta name="viewport" content="{READING_VIEWPORT}">'
-        f"{preview_head()}<style>{READING_BASE_STYLE}</style>"
+        f"{listing_head()}<style>{READING_BASE_STYLE}</style>"
         f'<script src="{static_asset_url("actions.js")}" defer></script>'
         f'<script src="{static_asset_url("browse-sort.js")}" defer></script>'
         f"<title>{title}</title></head><body>"

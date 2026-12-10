@@ -42,7 +42,7 @@ from utils.site_paths import (
     static_asset_url,
     viewer_url_for_rel_path,
 )
-from utils.article_preview import preview_attributes, preview_for_path, preview_head
+from utils.article_preview import preview_attributes, preview_for_path, listing_head
 from utils.highlight_store import has_highlights_for_path
 from utils.markdown_utils import split_front_matter
 from utils.post_topics import load_browse_topics
@@ -941,35 +941,35 @@ def _local_today() -> date:
 def _base_head(title: str) -> str:
     return (
         f"<html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>{html.escape(title)}</title>"
-        + preview_head()
+        + listing_head()
         + "<style>"
-        "body{margin:14px 18px;font:14px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;color:#222;background:#fff}"
+        "body{margin:14px 18px;font-size:14px;color:#222;background:#fff}"
         "h2{margin:6px 0 10px;font-weight:600}"
         "hr{border:0;border-top:1px solid #e6e6e6;margin:8px 0}"
         "ul.dg-index{list-style:none;padding-left:0}"
         ".dg-index li{padding:2px 6px;border-radius:6px;margin:2px 0;display:flex;justify-content:space-between;align-items:center;gap:10px}"
         ".dg-legendbar{display:flex;align-items:center;justify-content:flex-start;column-gap:6px;row-gap:5px;flex-wrap:wrap;margin-bottom:8px}"
         ".dg-content-filter-slot{display:inline-flex;align-items:center;column-gap:6px;row-gap:5px;flex-wrap:wrap}"
-        ".dg-nav{color:#666;font:13px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;margin-bottom:8px}"
+        ".dg-nav{color:#666;font-size:13px;margin-bottom:8px}"
         ".dg-nav a{text-decoration:none;color:#0a7}"
         ".dg-actions{display:inline-flex;gap:6px}"
-        ".dg-actions button, .dg-actions a, .dg-rebuild{padding:2px 6px;border:1px solid #ccc;border-radius:6px;background:#f7f7f7;text-decoration:none;color:#333;font:12px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;cursor:pointer}"
+        ".dg-actions button, .dg-actions a, .dg-rebuild{padding:2px 6px;border:1px solid #ccc;border-radius:6px;background:#f7f7f7;text-decoration:none;color:#333;font-size:12px;cursor:pointer}"
         ".dg-actions button[disabled], .dg-actions a[disabled], .dg-rebuild[disabled]{opacity:.6;pointer-events:none}"
         ".dg-count{color:#666;margin-left:8px;white-space:nowrap}"
         ".dg-search{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;max-width:100%}"
-        ".dg-search input[type='text']{padding:3px 8px;border:1px solid #ccc;border-radius:6px;box-sizing:border-box;min-width:min(420px,100%);max-width:100%;font:13px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial}"
-        ".dg-search button{padding:2px 8px;border:1px solid #ccc;border-radius:6px;background:#f7f7f7;color:#333;font:12px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;cursor:pointer}"
-        ".dg-search-toggle{display:inline-flex;align-items:center;gap:4px;color:#555;font:13px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;white-space:nowrap}"
+        ".dg-search input[type='text']{padding:3px 8px;border:1px solid #ccc;border-radius:6px;box-sizing:border-box;min-width:min(420px,100%);max-width:100%;font-size:13px}"
+        ".dg-search button{padding:2px 8px;border:1px solid #ccc;border-radius:6px;background:#f7f7f7;color:#333;font-size:12px;cursor:pointer}"
+        ".dg-search-toggle{display:inline-flex;align-items:center;gap:4px;color:#555;font-size:13px;white-space:nowrap}"
         ".dg-search-toggle input{margin:0}"
-        ".dg-search-hit{margin:6px 0 2px;font:13px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;color:#444}"
+        ".dg-search-hit{margin:6px 0 2px;font-size:13px;color:#444}"
         ".dg-search-hit a{color:#0a7;text-decoration:none}"
         ".dg-search-results{list-style:none;padding-left:0;margin:6px 0 0}"
         ".dg-search-results li{margin:3px 0}"
         ".dg-search-folder{color:#666;margin-left:6px}"
-        ".dg-content-filter,.dg-content-filter-random{padding:2px 8px;border:1px solid #ccc;border-radius:6px;background:#f7f7f7;color:#333;font:12px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;cursor:pointer}"
+        ".dg-content-filter,.dg-content-filter-random{padding:2px 8px;border:1px solid #ccc;border-radius:6px;background:#f7f7f7;color:#333;font-size:12px;cursor:pointer}"
         ".dg-content-filter.is-active{border-color:#0a7;background:#eaf8f2}"
         ".dg-content-filter[disabled],.dg-content-filter-random[disabled]{opacity:.55;cursor:default}"
-        ".dg-filter-summary{color:#666;font:12px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial}"
+        ".dg-filter-summary{color:#666;font-size:12px}"
         ".dg-time-heading[hidden],.dg-time-section[hidden],.dg-index li[hidden]{display:none!important}"
         ".dg-parent-index{list-style:none;padding-left:0;margin:0 0 8px}"
         ".dg-time-heading{font-size:13px;margin:14px 0 4px;color:#555;font-weight:600}"
@@ -2055,20 +2055,20 @@ def write_site_home(base_dir: Path, category_roots: dict[str, Path] | None = Non
 
     html_doc = (
         "<html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Docflow</title>"
-        "<style>body{margin:14px 18px;font:14px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;color:#222}"
+        "<style>body{margin:14px 18px;font-size:14px;color:#222}"
         "h1{margin:6px 0 10px;font-weight:600}a{color:#0a7;text-decoration:none}"
         ".dg-search{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;max-width:100%}"
-        ".dg-search input[type='text']{padding:3px 8px;border:1px solid #ccc;border-radius:6px;box-sizing:border-box;min-width:min(420px,100%);max-width:100%;font:13px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial}"
-        ".dg-search button{padding:2px 8px;border:1px solid #ccc;border-radius:6px;background:#f7f7f7;color:#333;font:12px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;cursor:pointer}"
-        ".dg-search-toggle{display:inline-flex;align-items:center;gap:4px;color:#555;font:13px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;white-space:nowrap}"
+        ".dg-search input[type='text']{padding:3px 8px;border:1px solid #ccc;border-radius:6px;box-sizing:border-box;min-width:min(420px,100%);max-width:100%;font-size:13px}"
+        ".dg-search button{padding:2px 8px;border:1px solid #ccc;border-radius:6px;background:#f7f7f7;color:#333;font-size:12px;cursor:pointer}"
+        ".dg-search-toggle{display:inline-flex;align-items:center;gap:4px;color:#555;font-size:13px;white-space:nowrap}"
         ".dg-search-toggle input{margin:0}"
-        ".dg-search-hit{margin:6px 0 10px;font:13px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;color:#444}"
+        ".dg-search-hit{margin:6px 0 10px;font-size:13px;color:#444}"
         ".dg-search-hit a{color:#0a7;text-decoration:none}"
         ".dg-search-results{list-style:none;padding-left:0;margin:6px 0 0}"
         ".dg-search-results li{margin:3px 0}"
         ".dg-search-folder{color:#666;margin-left:6px}"
-        ".dg-actions button{padding:2px 6px;border:1px solid #ccc;border-radius:6px;background:#f7f7f7;color:#333;font:12px -apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial;cursor:pointer}"
-        f"</style>{preview_head()}<script src='{static_asset_url('actions.js')}' defer></script></head><body>"
+        ".dg-actions button{padding:2px 6px;border:1px solid #ccc;border-radius:6px;background:#f7f7f7;color:#333;font-size:12px;cursor:pointer}"
+        f"</style>{listing_head()}<script src='{static_asset_url('actions.js')}' defer></script></head><body>"
         "<h1>Docflow Intranet</h1>"
         "<p><a href='/browse/'>Browse</a> · <a href='/reading/'>Reading</a> · <a href='/done/'>Done</a></p>"
         f"{_home_history_link_html()}"

@@ -1,0 +1,13 @@
+@import "inter.css";
+
+body {
+  font-family: var(--docflow-sans);
+  font-weight: 400;
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button, input, select {
+  font-family: inherit;
+}

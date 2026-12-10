@@ -1,4 +1,4 @@
-"""Shared display names, summaries and assets for library list previews."""
+"""Shared display names, summaries and assets for library listings."""
 from pathlib import Path
 from typing import NamedTuple
 import html
@@ -29,8 +29,9 @@ def preview_attributes(summary: str) -> str:
     return f' data-dg-summary="{html.escape(summary, quote=True)}"' if summary else ""
 
 
-def preview_head() -> str:
+def listing_head() -> str:
     return (
+        '<link rel="stylesheet" href="/assets/article-reading/listings.css">'
         f'<link rel="stylesheet" href="{static_asset_url("article-preview.css")}">'
         f'<script src="{static_asset_url("article-preview.js")}" defer></script>'
     )

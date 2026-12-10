@@ -483,13 +483,24 @@ def test_article_reading_stylesheet_is_scoped_to_posts(tmp_path: Path):
 
     server, port = _start_server(base)
     try:
-        for path in ("/", "/browse/", "/reading/", "/done/", "/tweets/raw/doc.html"):
+        prefix = "/assets/article-reading/"
+        for path in ("/", "/index.html", "/browse/", "/browse/tweets/", "/reading/", "/done/"):
             status, body = _get(port, path)
             assert status == 200
-            assert "/assets/article-reading/" not in body
+            assert prefix + "listings.css" in body
+            assert prefix + "article.css" not in body
 
-        prefix = "/assets/article-reading/"
-        status, css, headers = _get_with_headers(port, prefix + "article.css")
+        status, body = _get(port, "/tweets/raw/doc.html")
+        assert status == 200
+        assert prefix not in body
+
+        for name in ("article.css", "listings.css"):
+            status, css, headers = _get_with_headers(port, prefix + name)
+            assert status == 200
+            assert headers["content-type"] == "text/css"
+            assert '@import "inter.css";' in css
+
+        status, css, headers = _get_with_headers(port, prefix + "inter.css")
         assert status == 200
         assert headers["content-type"] == "text/css"
         assert css.count("font-display: swap") == 2
