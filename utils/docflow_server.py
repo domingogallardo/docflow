@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from threading import Lock
 import unicodedata
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -54,12 +55,15 @@ from utils.site_paths import (
     resolve_library_path,
     resolve_raw_path,
     site_root,
+    static_asset_url,
 )
 from utils.site_state import (
     clear_done_path,
     is_done,
     is_reading,
+    load_last_page,
     pop_reading_path,
+    save_last_page,
     set_reading_path,
     set_done_path,
 )
@@ -281,6 +285,7 @@ class DocflowApp:
 
     def __init__(self, base_dir: Path):
         self.base_dir = base_dir
+        self._last_page_lock = Lock()
 
     @property
     def site_dir(self) -> Path:
@@ -787,6 +792,8 @@ class DocflowApp:
         action_name = action.strip("/")
         if action_name == "rebuild":
             return self.api_rebuild()
+        if action_name == "last-page":
+            return self.api_save_last_page(payload)
 
         raw_path = payload.get("path")
         if not isinstance(raw_path, str) or not raw_path.strip():
@@ -797,6 +804,47 @@ class DocflowApp:
             raise ApiError(404, f"Unknown API action: {action_name}")
         method = getattr(self, method_name)
         return method(raw_path)
+
+    def api_save_last_page(self, payload: dict[str, object]) -> dict[str, object]:
+        path, visited_at = payload.get("path"), payload.get("visited_at")
+        if not isinstance(path, str) or type(visited_at) is not int or visited_at <= 0:
+            raise ApiError(400, "A page path and visit timestamp are required")
+        location = self.resolve_resume_location(path)
+        if location is None:
+            raise ApiError(400, "Page is unavailable for resume")
+        with self._last_page_lock:
+            previous = load_last_page(self.base_dir)
+            if previous is None or visited_at >= previous[1]:
+                save_last_page(self.base_dir, location, visited_at)
+        return {}
+
+    def resume_location(self) -> str:
+        last_page = load_last_page(self.base_dir)
+        if last_page is not None:
+            location = self.resolve_resume_location(last_page[0])
+            if location is not None:
+                return location
+        return build_browse_index.latest_reading_url(self.base_dir) or "/index.html"
+
+    def resolve_resume_location(self, path: str) -> str | None:
+        # A redirect may only target an existing Docflow page on this origin.
+        if not re.fullmatch(r"/[!-~]*", path) or path.startswith("//") or any(c in path for c in "\\?#"):
+            return None
+        if path == "/":
+            path = "/index.html"
+        try:
+            if _is_resume_index_path(path):
+                target = self.resolve_site_file(path)
+                return path if target is not None and target.name == "index.html" else None
+            pdf_view = _resolve_pdf_view_path(self, path)
+            if pdf_view is not None:
+                return path if pdf_view[1].is_file() else None
+            raw_file = resolve_raw_path(self.base_dir, path)
+            if raw_file is not None and raw_file.is_file() and raw_file.suffix.lower() in {".html", ".htm"}:
+                return path
+        except (ValueError, OSError, RuntimeError):
+            return None
+        return None
 
     def resolve_site_file(self, request_path: str) -> Path | None:
         if request_path == "/":
@@ -822,6 +870,10 @@ class DocflowApp:
             return candidate
 
         return None
+
+
+def _is_resume_index_path(path: str) -> bool:
+    return path in {"/", "/index.html"} or path.startswith(("/browse/", "/reading/", "/done/"))
 
 
 def _send_json(
@@ -865,6 +917,16 @@ def _send_bytes(handler: BaseHTTPRequestHandler, data: bytes, content_type: str)
     handler.send_header("Content-Length", str(len(data)))
     handler.end_headers()
     handler.wfile.write(data)
+
+
+def _send_resumable_html(handler: BaseHTTPRequestHandler, data: bytes) -> None:
+    script = f'<script defer src="{static_asset_url("resume.js")}"></script>'.encode("ascii")
+    body_end = data.lower().rfind(b"</body>")
+    if body_end == -1:
+        data += script
+    else:
+        data = data[:body_end] + script + data[body_end:]
+    _send_bytes(handler, data, "text/html; charset=utf-8")
 
 
 def _resolve_pdf_view_path(app: DocflowApp, request_path: str) -> tuple[str, Path] | None:
@@ -2002,11 +2064,7 @@ def _send_overlay_html(handler: BaseHTTPRequestHandler, app: DocflowApp, abs_pat
         has_markdown_download=has_markdown_download,
     )
 
-    handler.send_response(HTTPStatus.OK)
-    handler.send_header("Content-Type", "text/html; charset=utf-8")
-    handler.send_header("Content-Length", str(len(payload)))
-    handler.end_headers()
-    handler.wfile.write(payload)
+    _send_resumable_html(handler, payload)
 
 
 def _parse_json_body(handler: BaseHTTPRequestHandler) -> dict[str, object]:
@@ -2099,7 +2157,7 @@ def make_handler(app: DocflowApp, public_origin: str = ""):
                 return
 
             if path == "/resume":
-                location = build_browse_index.latest_reading_url(app.base_dir) or "/index.html"
+                location = app.resume_location()
                 self.send_response(HTTPStatus.FOUND)
                 self.send_header("Location", location)
                 self.send_header("Cache-Control", "no-store")
@@ -2209,7 +2267,7 @@ def make_handler(app: DocflowApp, public_origin: str = ""):
                     stage=app.path_stage(rel_path),
                     page_count=_pdf_page_count(abs_path),
                 )
-                _send_bytes(self, payload, "text/html; charset=utf-8")
+                _send_resumable_html(self, payload)
                 return
 
             raw_target = resolve_raw_path(app.base_dir, path)
@@ -2241,8 +2299,11 @@ def make_handler(app: DocflowApp, public_origin: str = ""):
 
             site_file = app.resolve_site_file(path)
             if site_file and site_file.is_file():
-                cache_control = "no-store" if site_file.name == "history-index.json" else None
-                _send_file(self, site_file, cache_control=cache_control)
+                if _is_resume_index_path(path) and site_file.name == "index.html":
+                    _send_resumable_html(self, site_file.read_bytes())
+                else:
+                    cache_control = "no-store" if site_file.name == "history-index.json" else None
+                    _send_file(self, site_file, cache_control=cache_control)
                 return
 
             _send_json(self, 404, {"ok": False, "error": "Not found"})

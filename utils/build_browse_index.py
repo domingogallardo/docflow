@@ -2603,7 +2603,7 @@ main { max-width: 1100px; }
     (assets_dir / "actions.js").write_text(js + "\n", encoding="utf-8")
     (assets_dir / "browse-sort.js").write_text(browse_sort_js + "\n", encoding="utf-8")
     (assets_dir / "site.css").write_text(css + "\n", encoding="utf-8")
-    for name in ("article-preview.js", "article-preview.css"):
+    for name in ("article-preview.js", "article-preview.css", "resume.js"):
         source = Path(__file__).resolve().parent / "static" / name
         (assets_dir / name).write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
     article_js_source = Path(__file__).resolve().parent / "static" / "article.js"

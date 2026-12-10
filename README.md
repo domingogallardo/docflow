@@ -91,7 +91,7 @@ Podcast snippets are typically captured in [Snipd](https://www.snipd.com) and th
 - Highlight navigation on article pages when highlights exist (`Jump to highlight`, previous/next controls).
 - Article pages remember the last meaningful reading position and resume it on reopen unless the URL already targets an explicit hash/deep link.
 - PDF files open in the intranet PDF viewer and resume on the last saved page.
-- The Mi Mac shortcut opens `/resume`, which redirects to the most recent saved reading position. If none is available, it opens the Docflow home page.
+- The Mi Mac shortcut opens `/resume`, which reopens the last visible Docflow page across devices. This includes Home, Browse folders, Reading, Done, articles, and PDF viewers. If that page is unavailable, Docflow opens the most recent saved reading position or its home page.
 - PDF ingestion creates same-stem Markdown sidecars with `docflow_pdf_path`, so PDFs can carry reading metadata and participate in Reading order.
 
 ### Intranet API
@@ -105,6 +105,7 @@ Documented and currently available endpoints:
 - `POST /api/delete`
 - `POST /api/rebuild`
 - `POST /api/rebuild-file`
+- `POST /api/last-page`
 - `GET /api/export-pdf?path=<rel_path>`
 - `GET /api/export-markdown?path=<rel_path>`
 - `GET /api/pdf-page?path=<rel_path>&page=<number>`
@@ -122,6 +123,7 @@ If `DONE_LINKS_FILE` is set, a `POST /api/to-done` transition on the canonical
 
 All state is stored under `BASE_DIR/state/`:
 
+- `last_page.json`: the last page shown to the user and its visit timestamp.
 - `reading.json`: per-path `reading_at` timestamp.
 - `done.json`: per-path `done_at` timestamp and optional transition metadata copied on `to-done`:
   - `reading_started_at` (from `reading_at` when moving from Reading to Done)

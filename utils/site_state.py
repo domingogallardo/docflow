@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from utils.site_paths import done_state_path, normalize_rel_path, reading_state_path
+from utils.site_paths import done_state_path, normalize_rel_path, reading_state_path, state_root
 from utils.time_utils import local_now_iso
 
 STATE_VERSION = 1
@@ -62,6 +62,22 @@ def _write_state(path: Path, state: dict[str, Any]) -> None:
     finally:
         if os.path.exists(tmp_name):
             os.remove(tmp_name)
+
+
+def load_last_page(base_dir: Path) -> tuple[str, int] | None:
+    try:
+        payload = json.loads((state_root(base_dir) / "last_page.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if isinstance(payload, dict):
+        path, visited_at = payload.get("path"), payload.get("visited_at")
+        if isinstance(path, str) and type(visited_at) is int:
+            return path, visited_at
+    return None
+
+
+def save_last_page(base_dir: Path, path: str, visited_at: int) -> None:
+    _write_state(state_root(base_dir) / "last_page.json", {"path": path, "visited_at": visited_at})
 
 
 def load_done_state(base_dir: Path) -> dict[str, Any]:

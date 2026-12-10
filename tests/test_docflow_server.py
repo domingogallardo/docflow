@@ -1456,6 +1456,52 @@ def test_resume_opens_the_latest_available_reading_position(tmp_path: Path):
         server.server_close()
 
 
+def test_resume_prefers_the_last_visible_page_over_reading_progress(tmp_path: Path, monkeypatch):
+    base = tmp_path / "base"
+    posts = base / "Posts" / "Posts 2026"
+    posts.mkdir(parents=True)
+    previous_article = posts / "previous.html"
+    new_article = posts / "Artículo #1.html"
+    for article in (previous_article, new_article):
+        article.write_text("<html><body>Doc</body></html>", encoding="utf-8")
+    pdf = base / "Pdfs" / "Notes.pdf"
+    pdf.parent.mkdir()
+    pdf.write_bytes(b"%PDF-1.4\n")
+    monkeypatch.setattr(docflow_server, "_pdf_page_count", lambda _path: 2)
+    save_reading_position_for_path(base, "Posts/Posts 2026/previous.html", {"scroll_y": 420})
+
+    server, port = _start_server(base)
+    try:
+        pages = (
+            "/browse/",
+            "/browse/posts/Posts%202026/",
+            "/reading/",
+            "/done/",
+            "/index.html",
+            "/pdfs/view/Notes.pdf",
+            "/posts/raw/Posts%202026/Art%C3%ADculo%20%231.html",
+        )
+        for timestamp, path in enumerate(pages, start=1):
+            status, body = _get(port, path)
+            assert status == 200
+            assert "/assets/resume.js?" in body
+            assert _post_json(port, "/api/last-page", {"path": path, "visited_at": timestamp})[0] == 200
+            assert _get_with_headers(port, "/resume")[2]["location"] == path
+
+        assert _post_json(port, "/api/last-page", {"path": "/browse/", "visited_at": 1})[0] == 200
+        assert _get_with_headers(port, "/resume")[2]["location"] == pages[-1]
+        for invalid in ("//example.com", "/\\example.com", "/browse/missing/", "/assets/resume.js"):
+            assert _post_json(port, "/api/last-page", {"path": invalid, "visited_at": 100})[0] == 400
+        assert _get_with_headers(port, "/resume")[2]["location"] == pages[-1]
+
+        new_article.unlink()
+        assert _get_with_headers(port, "/resume")[2]["location"] == "/posts/raw/Posts%202026/previous.html"
+        assert "/api/last-page" in _get(port, "/assets/resume.js")[1]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_history_and_reading_position_state_responses_disable_cache(tmp_path: Path):
     base = tmp_path / "base"
     posts = base / "Posts" / "Posts 2026"
