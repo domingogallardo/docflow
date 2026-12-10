@@ -739,7 +739,7 @@ def fetch_timeline_items_with_state(
 
     with sync_playwright() as playwright:
         try:
-            browser = playwright.chromium.launch(headless=headless, channel="chrome")
+            browser = playwright.chromium.launch(headless=headless)
         except Exception as exc:  # pragma: no cover
             raise RuntimeError(f"Failed to launch Chrome in headless mode: {exc}") from exc
 
@@ -845,7 +845,7 @@ def fetch_reply_items_with_state(
 
     with sync_playwright() as playwright:
         try:
-            browser = playwright.chromium.launch(headless=headless, channel="chrome")
+            browser = playwright.chromium.launch(headless=headless)
         except Exception as exc:  # pragma: no cover
             raise RuntimeError(f"Failed to launch Chrome in headless mode: {exc}") from exc
 

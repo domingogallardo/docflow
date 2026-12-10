@@ -342,7 +342,7 @@ def collect_week(
                 context = None
                 page = None
                 try:
-                    browser = playwright.chromium.launch(headless=True, channel="chrome")
+                    browser = playwright.chromium.launch(headless=True)
                     context = browser.new_context(storage_state=str(state))
                     context.add_init_script(STEALTH_SNIPPET)
                     page = context.new_page()
@@ -593,7 +593,7 @@ class _LikeSession:
 
     def new_page(self):
         if self.context is None:
-            self.browser = self.playwright.chromium.launch(headless=True, channel="chrome")
+            self.browser = self.playwright.chromium.launch(headless=True)
             self.context = self.browser.new_context(storage_state=str(self.state))
             self.context.add_init_script(STEALTH_SNIPPET)
         return self.context.new_page()
