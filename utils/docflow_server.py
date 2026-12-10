@@ -73,6 +73,14 @@ from utils.reading_position_store import (
 
 DONE_LINKS_FILE_ENV = "DONE_LINKS_FILE"
 DONE_LINKS_BASE_URL_ENV = "DONE_LINKS_BASE_URL"
+ARTICLE_READING_ASSET_PREFIX = "/assets/article-reading/"
+ARTICLE_READING_ASSET_DIR = Path(__file__).resolve().parent / "static" / "article-reading"
+ARTICLE_READING_ASSETS = {
+    "article.css",
+    "inter-4.1/InterVariable.woff2",
+    "inter-4.1/InterVariable-Italic.woff2",
+    "inter-4.1/LICENSE.txt",
+}
 _PDF_PANDOC_CANDIDATES = (
     "/opt/homebrew/bin/pandoc",
     "/usr/local/bin/pandoc",
@@ -1948,6 +1956,13 @@ def _ensure_viewport_meta(html_text: str) -> str:
 
 def _inject_html_overlay(*, html_text: str, rel_path: str, stage: str, has_markdown_download: bool) -> bytes:
     html_text = _ensure_viewport_meta(html_text)
+    stylesheet = ""
+    if rel_path.startswith("Posts/"):
+        stylesheet = f'<link rel="stylesheet" href="{ARTICLE_READING_ASSET_PREFIX}article.css">'
+        head_end = html_text.lower().find("</head>")
+        if head_end != -1:
+            html_text = html_text[:head_end] + stylesheet + html_text[head_end:]
+            stylesheet = ""
     path_attr = html.escape(rel_path, quote=True)
     browse_url_attr = html.escape(_browse_parent_url_for_rel_path(rel_path), quote=True)
     has_markdown_attr = "true" if has_markdown_download else "false"
@@ -1955,7 +1970,8 @@ def _inject_html_overlay(*, html_text: str, rel_path: str, stage: str, has_markd
     if "/assets/article.js" not in html_text:
         article_js = f"<script defer src=\"/assets/article.js\" data-docflow-path=\"{path_attr}\"></script>"
     tags = (
-        article_js
+        stylesheet
+        + article_js
         + f"<style>{OVERLAY_CSS}</style>"
         + f"<script defer data-path=\"{path_attr}\" data-stage=\"{html.escape(stage, quote=True)}\" "
         + f"data-browse-url=\"{browse_url_attr}\" data-has-markdown=\"{has_markdown_attr}\">{OVERLAY_JS}</script>"
@@ -2072,6 +2088,15 @@ def make_handler(app: DocflowApp, public_origin: str = ""):
                 return
             parsed = urlparse(self.path)
             path = parsed.path
+
+            if path.startswith(ARTICLE_READING_ASSET_PREFIX):
+                asset = path.removeprefix(ARTICLE_READING_ASSET_PREFIX)
+                if asset in ARTICLE_READING_ASSETS:
+                    cache_control = "public, max-age=31536000, immutable" if asset.endswith(".woff2") else "no-cache"
+                    _send_file(self, ARTICLE_READING_ASSET_DIR / asset, cache_control=cache_control)
+                else:
+                    _send_json(self, 404, {"ok": False, "error": "Article reading asset not found"})
+                return
 
             if path == "/resume":
                 location = build_browse_index.latest_reading_url(app.base_dir) or "/index.html"

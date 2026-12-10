@@ -424,7 +424,9 @@ def test_raw_route_serves_library_file(tmp_path: Path):
     posts = base / "Posts" / "Posts 2026"
     posts.mkdir(parents=True)
     html = posts / "doc.html"
-    html.write_text("<html><body>Raw Doc</body></html>", encoding="utf-8")
+    original = "<html><head><style>body { margin-left: 6%; }</style></head><body>Raw Doc</body></html>"
+    html.write_text(original, encoding="utf-8")
+    original_mtime = html.stat().st_mtime_ns
     (posts / "doc.md").write_text("# Raw Doc\n", encoding="utf-8")
 
     server, port = _start_server(base)
@@ -435,6 +437,9 @@ def test_raw_route_serves_library_file(tmp_path: Path):
         assert "dg-overlay" in body
         assert '/assets/article.js' in body
         assert 'name="viewport"' in body
+        assert body.index('</style>') < body.index('/assets/article-reading/article.css') < body.index('</head>')
+        assert html.read_text(encoding="utf-8") == original
+        assert html.stat().st_mtime_ns == original_mtime
         assert "data-stage" in body
         assert 'data-browse-url="/browse/posts/Posts%202026/"' in body
         assert "window.addEventListener('pageshow'" in body
@@ -465,6 +470,41 @@ def test_raw_route_serves_library_file(tmp_path: Path):
         assert "http://www.w3.org/2000/svg" in body
         assert "white-space: pre-wrap" in body
         assert "overflow-wrap: anywhere" in body
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_article_reading_stylesheet_is_scoped_to_posts(tmp_path: Path):
+    base = tmp_path / "base"
+    tweets = base / "Tweets"
+    tweets.mkdir(parents=True)
+    (tweets / "doc.html").write_text("<html><body>Tweet</body></html>", encoding="utf-8")
+
+    server, port = _start_server(base)
+    try:
+        for path in ("/", "/browse/", "/reading/", "/done/", "/tweets/raw/doc.html"):
+            status, body = _get(port, path)
+            assert status == 200
+            assert "/assets/article-reading/" not in body
+
+        prefix = "/assets/article-reading/"
+        status, css, headers = _get_with_headers(port, prefix + "article.css")
+        assert status == 200
+        assert headers["content-type"] == "text/css"
+        assert css.count("font-display: swap") == 2
+        for name in ("InterVariable.woff2", "InterVariable-Italic.woff2"):
+            path = "inter-4.1/" + name
+            assert path in css
+            status, data, headers = _get_bytes_with_headers(port, prefix + path)
+            assert status == 200
+            assert headers["content-type"] == "font/woff2"
+            assert data.startswith(b"wOF2")
+
+        status, license_text = _get(port, prefix + "inter-4.1/LICENSE.txt")
+        assert status == 200
+        assert "SIL OPEN FONT LICENSE" in license_text
+        assert _get(port, prefix + "../article.js")[0] == 404
     finally:
         server.shutdown()
         server.server_close()
@@ -1756,6 +1796,7 @@ def test_pdf_view_route_serves_resume_viewer(tmp_path: Path, monkeypatch):
     try:
         status, body = _get(port, "/pdfs/view/Pdfs%202026/doc.pdf")
         assert status == 200
+        assert "/assets/article-reading/" not in body
         assert 'id="dg-overlay"' in body
         assert "body > #dg-overlay{position:static" in body
         assert 'class="dg-pdf-title"' in body

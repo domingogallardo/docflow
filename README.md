@@ -39,6 +39,10 @@ Podcast snippets are typically captured in [Snipd](https://www.snipd.com) and th
 - It serves generated `_site` pages plus raw library content under
   `/incoming/raw/...`, `/posts/raw/...`, `/tweets/raw/...`, `/pdfs/raw/...`,
   `/images/raw/...`, `/podcasts/raw/...`, and `/files/raw/...`.
+- When serving archived HTML from `Posts/`, the server links
+  `utils/static/article-reading/article.css` and serves it alongside Inter
+  Variable and its license. Typography updates require no reprocessing of
+  archived documents or regeneration of the site assets.
 - PDFs listed in the intranet open through the reader route
   `/pdfs/view/...`; `/pdfs/raw/...` remains the raw PDF route.
 - The current personal deployment can run that server from a LaunchAgent, but
