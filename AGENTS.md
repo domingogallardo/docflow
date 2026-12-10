@@ -56,7 +56,7 @@ Useful setup (new environment):
 - Preserve file `mtime` only for existing content files inside `BASE_DIR` (for example articles/pages under `Posts`, `Tweets`, etc.) unless the task explicitly requires changing ordering semantics.
 - Do not preserve `mtime` for repository code/docs files outside `BASE_DIR` (for example `docs/*.md`, `utils/*.py`, tests).
 - Use intranet routes and local state as canonical behavior (`docflow_server.py`, `_site`, `state`).
-- Home `History` is currently generated from meaningful `reading_positions/` state, not from an independent visit log. Resetting a document to a non-meaningful resume position may remove it from `History`; keep resume state and any future durable visit history separate.
+- Home `History` uses independent `reading_history/` state and includes existing meaningful `reading_positions/` records. Resetting a resume position must retain the recorded visit.
 - API backward compatibility is not required in this repo: there is a single user/consumer. Prefer removing obsolete API terms and endpoints instead of keeping legacy aliases.
 - Long-term operational notes live in `docs/memory.md`.
 

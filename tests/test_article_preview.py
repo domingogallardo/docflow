@@ -7,6 +7,7 @@ import pytest
 from utils import build_browse_index as browse, build_reading_index as reading, build_done_index as done
 from utils.article_preview import preview_for_path
 from utils.markdown_utils import markdown_to_html
+from utils.reading_position_store import save_reading_position_for_path
 from utils.site_state import save_reading_state, save_done_state
 
 
@@ -45,9 +46,11 @@ def test_preview_reaches_all_lists_and_search_with_stable_urls(tmp_path, title_p
         assert link['href'] == href
         assert link.get_text() == display_name
         assert soup.select_one('script[src*="article-preview.js"]')
-    history = browse._history_entry_from_position(tmp_path, {'path': rel, 'updated_at': '2026-11-03T10:00:00Z'})
-    assert history[1]['summary'] == summary
-    assert history[1]['name'] == display_name
+    save_reading_position_for_path(tmp_path, rel, {'updated_at': '2026-11-03T10:00:00Z', 'explored': True})
+    history, = browse.collect_site_history_entries(tmp_path)
+    assert history['summary'] == summary
+    assert history['name'] == display_name
+    assert history['href'] == href
     assert (md.read_bytes(), md.stat().st_mtime_ns) == original
     assert preview_for_path(posts / 'missing.html').summary == ''
 

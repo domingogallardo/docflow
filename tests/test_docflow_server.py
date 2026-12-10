@@ -13,10 +13,14 @@ from urllib.parse import quote
 
 import pytest
 
-from utils import docflow_server
+from utils import build_browse_index, docflow_server
 from utils.highlight_store import highlight_state_path, save_highlights_for_path
 from utils.markdown_utils import split_front_matter
-from utils.reading_position_store import reading_position_state_path, save_reading_position_for_path
+from utils.reading_position_store import (
+    reading_history_state_path,
+    reading_position_state_path,
+    save_reading_position_for_path,
+)
 from utils.site_state import (
     is_done,
     is_reading,
@@ -347,7 +351,9 @@ def test_api_delete_removes_local_markdown_and_state_entries(tmp_path: Path):
         {"updated_at": "2026-03-17T10:00:00Z", "scroll_y": 320, "max_scroll": 1000, "progress": 0.32},
     )
     reading_position_path = reading_position_state_path(base, rel_path)
+    history_path = reading_history_state_path(base, rel_path)
     assert reading_position_path.exists()
+    assert history_path.exists()
 
     server, port = _start_server(base)
     try:
@@ -367,6 +373,7 @@ def test_api_delete_removes_local_markdown_and_state_entries(tmp_path: Path):
         assert not md.exists()
         assert not highlight_path.exists()
         assert not reading_position_path.exists()
+        assert not history_path.exists()
         assert is_done(base, rel_path) is False
         assert is_reading(base, rel_path) is False
 
@@ -1424,10 +1431,57 @@ def test_api_reading_position_roundtrip(tmp_path: Path):
         assert payload["scroll_y"] is None
         assert payload["progress"] is None
         history_payload = json.loads((base / "_site" / "history-index.json").read_text(encoding="utf-8"))
-        assert history_payload["entries"] == []
+        assert [entry["path"] for entry in history_payload["entries"]] == [rel_path]
+        assert history_payload["entries"][0]["updated_at"] == "2026-03-17T10:00:00Z"
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_history_records_a_quick_scroll_back_to_the_top(tmp_path: Path):
+    base = tmp_path / "base"
+    rel_path = "Posts/Posts 2026/doc.html"
+    html = base / rel_path
+    html.parent.mkdir(parents=True)
+    html.write_text("<html><body>Doc</body></html>", encoding="utf-8")
+    endpoint = f"/api/reading-position?path={quote(rel_path, safe='')}"
+
+    server, port = _start_server(base)
+    try:
+        top = {"scroll_y": 0, "progress": 0, "updated_at": "2026-03-17T10:00:00Z"}
+        status, _ = _put_json(port, endpoint, top)
+        assert status == 200
+        _, body = _get(port, "/history-index.json")
+        assert json.loads(body)["entries"] == []
+
+        status, _ = _put_json(port, endpoint, {**top, "explored": True})
+        assert status == 200
+        _, body = _get(port, "/history-index.json")
+        assert [entry["path"] for entry in json.loads(body)["entries"]] == [rel_path]
+        assert not reading_position_state_path(base, rel_path).exists()
+        assert build_browse_index.latest_reading_url(base) is None
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_history_preserves_a_legacy_position_when_it_is_reset(tmp_path: Path):
+    base = tmp_path / "base"
+    rel_path = "Posts/Posts 2026/legacy.html"
+    html = base / rel_path
+    html.parent.mkdir(parents=True)
+    html.write_text("<html><body>Legacy</body></html>", encoding="utf-8")
+    legacy = {"path": rel_path, "updated_at": "2026-03-17T10:00:00Z", "scroll_y": 420}
+    position = reading_position_state_path(base, rel_path)
+    position.parent.mkdir(parents=True)
+    position.write_text(json.dumps(legacy), encoding="utf-8")
+
+    assert [entry["path"] for entry in build_browse_index.collect_site_history_entries(base)] == [rel_path]
+    save_reading_position_for_path(base, rel_path, {"scroll_y": 0})
+
+    assert not position.exists()
+    entries = build_browse_index.collect_site_history_entries(base)
+    assert [(entry["path"], entry["updated_at"]) for entry in entries] == [(rel_path, legacy["updated_at"])]
 
 
 def test_resume_opens_the_latest_available_reading_position(tmp_path: Path):

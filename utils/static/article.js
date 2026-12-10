@@ -804,6 +804,7 @@
     saveInFlight: false,
     pendingSave: null,
     lastSavedSignature: '',
+    explorationPending: false,
     lastReadCommitted: false,
     lastReadCommittedAtMs: 0,
     readingStarted: false,
@@ -862,6 +863,7 @@
       scroll_y: Math.round(scrollY),
       max_scroll: Math.round(maxScroll),
       progress: Math.round(progress * 1000000) / 1000000,
+      explored: readingPositionState.explorationPending,
       viewport_height: Math.round(currentViewportHeight()),
       document_height: Math.round(currentDocumentHeight())
     };
@@ -994,7 +996,7 @@
     options = options || {};
     var shouldPersistDocflowLastRead = !!options.persistDocflowLastRead;
 
-    if (!options.force && !shouldPersistDocflowLastRead && signature && signature === readingPositionState.lastSavedSignature) {
+    if (!options.force && !shouldPersistDocflowLastRead && !snapshot.explored && signature && signature === readingPositionState.lastSavedSignature) {
       return Promise.resolve(true);
     }
 
@@ -1013,7 +1015,10 @@
     readingPositionState.saveInFlight = true;
     return writeReadingPosition(snapshot, options)
       .then(function(ok) {
-        if (ok) readingPositionState.lastSavedSignature = signature;
+        if (ok) {
+          readingPositionState.lastSavedSignature = signature;
+          if (snapshot.explored) readingPositionState.explorationPending = false;
+        }
         if (ok && shouldPersistDocflowLastRead && hasMeaningfulReadingPosition(snapshot)) {
           readingPositionState.lastReadCommitted = true;
           readingPositionState.lastReadCommittedAtMs = currentTimeMs();
@@ -1159,7 +1164,12 @@
         }
       }, { passive: true });
       window.addEventListener('scroll', function() {
-        if (isReadingScrollIntent()) readingPositionState.readingStarted = true;
+        if (isReadingScrollIntent()) {
+          readingPositionState.readingStarted = true;
+          if (!readingPositionState.explorationPending && hasMeaningfulReadingPosition(collectReadingPositionSnapshot())) {
+            readingPositionState.explorationPending = true;
+          }
+        }
         scheduleReadingPositionSave(700);
       }, { passive: true });
       window.addEventListener('pagehide', function() {

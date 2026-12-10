@@ -69,6 +69,7 @@ from utils.site_state import (
 )
 from utils.highlight_store import clear_highlights_for_path, load_highlights_for_path, save_highlights_for_path
 from utils.reading_position_store import (
+    clear_reading_history_for_path,
     clear_reading_position_for_path,
     has_meaningful_reading_position,
     load_reading_position_for_path,
@@ -288,6 +289,7 @@ class DocflowApp:
     def __init__(self, base_dir: Path):
         self.base_dir = base_dir
         self._last_page_lock = Lock()
+        self._reading_history_lock = Lock()
 
     @property
     def site_dir(self) -> Path:
@@ -446,15 +448,19 @@ class DocflowApp:
         removed_done = clear_done_path(self.base_dir, normalized)
         removed_reading = pop_reading_path(self.base_dir, normalized) is not None
         removed_highlights = clear_highlights_for_path(self.base_dir, normalized)
-        removed_reading_position = clear_reading_position_for_path(self.base_dir, normalized)
 
         if sibling_md_rel:
             clear_done_path(self.base_dir, sibling_md_rel)
             pop_reading_path(self.base_dir, sibling_md_rel)
             clear_highlights_for_path(self.base_dir, sibling_md_rel)
-            clear_reading_position_for_path(self.base_dir, sibling_md_rel)
 
-        build_browse_index.write_site_history_index(self.base_dir)
+        with self._reading_history_lock:
+            removed_reading_position = clear_reading_position_for_path(self.base_dir, normalized)
+            clear_reading_history_for_path(self.base_dir, normalized)
+            if sibling_md_rel:
+                clear_reading_position_for_path(self.base_dir, sibling_md_rel)
+                clear_reading_history_for_path(self.base_dir, sibling_md_rel)
+            build_browse_index.write_site_history_index(self.base_dir)
         self.rebuild_for_path(
             normalized,
             rebuild_browse=True,
@@ -548,9 +554,10 @@ class DocflowApp:
 
     def api_put_reading_position(self, rel_path: str, payload: dict[str, object]) -> dict[str, object]:
         normalized = self._normalize_rel_path_or_400(rel_path)
-        abs_path = self._require_existing_library_file(normalized)
-        saved = save_reading_position_for_path(self.base_dir, normalized, payload)
-        build_browse_index.write_site_history_index(self.base_dir)
+        with self._reading_history_lock:
+            abs_path = self._require_existing_library_file(normalized)
+            saved = save_reading_position_for_path(self.base_dir, normalized, payload)
+            build_browse_index.write_site_history_index(self.base_dir)
         can_persist_last_read = (
             has_meaningful_reading_position(saved)
             or abs_path.suffix.lower() == ".pdf"

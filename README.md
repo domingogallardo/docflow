@@ -55,7 +55,7 @@ Podcast snippets are typically captured in [Snipd](https://www.snipd.com) and th
 
 `utils/docflow_server.py` currently offers:
 
-- Home page with title search and `History`, a recent list derived from saved meaningful reading positions.
+- Home page with title search and `History`, a recent list of documents explored.
 - The optional `Summaries` checkbox expands Home search to existing summaries
   (off by default). Each `term + term` must match the title or summary; terms
   can occur in different fields. It works with the independent `Tweets` toggle.
@@ -131,6 +131,7 @@ All state is stored under `BASE_DIR/state/`:
   - `reading_started_at` (from `reading_at` when moving from Reading to Done)
 - `highlights/<sha256-prefix>/<sha256>.json`: canonical per-document highlight payloads, including per-highlight `created_at` timestamps and document `updated_at`.
 - `reading_positions/<sha256-prefix>/<sha256>.json`: canonical per-document reading-position payloads (`scroll_y`, `max_scroll`, `progress`, viewport/document height metadata, and PDF `page` / `page_count` metadata).
+- `reading_history/<sha256-prefix>/<sha256>.json`: the latest recorded exploration for each document.
 - `content_filter_vocab.json`: editable vocabulary for search suggestions and automated filters outside Posts.
 - `content_filter_cache.json`: generated cache for automated filters outside Posts.
 - `post_topics_2026.json`: Decisions probabilities, threshold assignments and API usage keyed by the real library-relative paths of classified Browse posts.
@@ -171,20 +172,14 @@ come from the same catalog as the annual classifier.
 
 #### Home History semantics
 
-The home `History` link currently reads `BASE_DIR/_site/history-index.json`.
-That generated JSON is a projection of `BASE_DIR/state/reading_positions/`,
-sorted by the saved reading-position `updated_at` timestamp descending.
+The home `History` link reads `BASE_DIR/_site/history-index.json`. The index
+lists each explored document once, most recent first, using
+`BASE_DIR/state/reading_history/` and existing saved reading positions.
 
-`History` is therefore not yet an independent visit log:
-
-- A document appears after Docflow saves a meaningful reading position for it.
-- Opening a document without a meaningful progress/page save may not add it.
-- Moving an HTML article back to its beginning can remove its saved reading-position JSON and make it disappear from `History`.
-- Moving a PDF back to its first page can do the same when no other meaningful resume position remains.
-
-This is intentional for the current implementation: `reading_positions/` answers
-"where should reading resume?", while a durable "which documents were visited?"
-history would need separate state.
+An article counts as explored after scrolling more than 24 pixels or 1% of its
+scrollable length, even when it returns to the top before the next position
+save. Advancing past the first PDF page also counts. Returning to the start
+clears the resume position and keeps the document in History.
 
 ### Main folders
 

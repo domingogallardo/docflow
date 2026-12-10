@@ -1,7 +1,8 @@
-"""Local reading-position storage helpers for the intranet mode.
+"""Store resume positions and reading history independently.
 
 Canonical storage:
   BASE_DIR/state/reading_positions/<sha256-prefix>/<sha256>.json
+  BASE_DIR/state/reading_history/<sha256-prefix>/<sha256>.json
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import json
 import math
 import os
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +31,10 @@ def reading_positions_state_root(base_dir: Path) -> Path:
     return state_root(base_dir) / "reading_positions"
 
 
+def reading_history_state_root(base_dir: Path) -> Path:
+    return state_root(base_dir) / "reading_history"
+
+
 def _reading_position_hash(rel_path: str) -> str:
     return hashlib.sha256(rel_path.encode("utf-8")).hexdigest()
 
@@ -37,6 +43,11 @@ def reading_position_state_path(base_dir: Path, rel_path: str) -> Path:
     normalized = normalize_rel_path(rel_path)
     digest = _reading_position_hash(normalized)
     return reading_positions_state_root(base_dir) / digest[:2] / f"{digest}.json"
+
+
+def reading_history_state_path(base_dir: Path, rel_path: str) -> Path:
+    digest = _reading_position_hash(normalize_rel_path(rel_path))
+    return reading_history_state_root(base_dir) / digest[:2] / f"{digest}.json"
 
 
 def _coerce_number(
@@ -157,20 +168,56 @@ def save_reading_position_for_path(base_dir: Path, rel_path: str, payload: dict[
     normalized_payload = _coerce_payload(normalized, payload)
     canonical_path = reading_position_state_path(base_dir, normalized)
 
-    if not _has_meaningful_position(normalized_payload):
-        if canonical_path.exists():
-            canonical_path.unlink()
-            _remove_dir_if_empty(canonical_path.parent)
+    meaningful = _has_meaningful_position(normalized_payload)
+    history_path = reading_history_state_path(base_dir, normalized)
+    if meaningful or payload.get("explored") is True:
+        _save_history_entry(history_path, normalized_payload)
+    elif not history_path.is_file():
+        # Preserve evidence recorded before independent history was introduced.
+        previous = _read_json(canonical_path)
+        if previous is not None and _has_meaningful_position(previous):
+            _save_history_entry(history_path, previous)
+
+    if not meaningful:
+        _clear_state_file(canonical_path)
         return normalized_payload
 
     _write_json_atomic(canonical_path, normalized_payload)
     return normalized_payload
 
 
+def _history_timestamp(payload: dict[str, Any]) -> float:
+    try:
+        stamp = str(payload.get("updated_at") or "").strip().replace("Z", "+00:00")
+        parsed = datetime.fromisoformat(stamp)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.timestamp()
+    except (ValueError, OverflowError, OSError):
+        return float("-inf")
+
+
+def _save_history_entry(path: Path, payload: dict[str, Any]) -> None:
+    timestamp = _history_timestamp(payload)
+    previous = _read_json(path)
+    if timestamp <= _history_timestamp(previous or {}):
+        return
+    entry = {key: payload.get(key) for key in ("path", "updated_at", "progress", "page")}
+    _write_json_atomic(path, entry)
+
+
 def clear_reading_position_for_path(base_dir: Path, rel_path: str) -> bool:
-    canonical_path = reading_position_state_path(base_dir, rel_path)
-    if not canonical_path.exists():
+    return _clear_state_file(reading_position_state_path(base_dir, rel_path))
+
+
+def clear_reading_history_for_path(base_dir: Path, rel_path: str) -> bool:
+    return _clear_state_file(reading_history_state_path(base_dir, rel_path))
+
+
+def _clear_state_file(path: Path) -> bool:
+    try:
+        path.unlink()
+    except FileNotFoundError:
         return False
-    canonical_path.unlink()
-    _remove_dir_if_empty(canonical_path.parent)
+    _remove_dir_if_empty(path.parent)
     return True

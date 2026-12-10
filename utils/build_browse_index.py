@@ -46,7 +46,7 @@ from utils.article_preview import preview_attributes, preview_for_path, listing_
 from utils.highlight_store import has_highlights_for_path
 from utils.markdown_utils import split_front_matter
 from utils.post_topics import load_browse_topics
-from utils.reading_position_store import reading_positions_state_root
+from utils.reading_position_store import reading_history_state_root, reading_positions_state_root
 from utils.site_state import load_done_state, load_reading_state
 
 CATEGORY_KEYS = ("posts", "tweets", "podcasts", "pdfs", "images")
@@ -1277,29 +1277,22 @@ def _reading_position_document(base_dir: Path, payload: dict[str, object]) -> tu
     return updated_epoch, rel_path, abs_path
 
 
-def _history_entry_from_position(base_dir: Path, payload: dict[str, object]) -> tuple[float, dict[str, object]] | None:
-    document = _reading_position_document(base_dir, payload)
-    if document is None:
-        return None
-    updated_epoch, rel_path, abs_path = document
+def _history_entry(rel_path: str, abs_path: Path, payload: dict[str, object]) -> dict[str, object]:
     preview = preview_for_path(abs_path)
-    return (
-        updated_epoch,
-        {
-            "name": preview.name,
-            "summary": preview.summary,
-            "href": viewer_url_for_rel_path(rel_path),
-            "folder": abs_path.parent.name,
-            "path": rel_path,
-            "updated_at": str(payload.get("updated_at") or "").strip(),
-            "progress": payload.get("progress"),
-            "page": payload.get("page"),
-        },
-    )
+    return {
+        "name": preview.name,
+        "summary": preview.summary,
+        "href": viewer_url_for_rel_path(rel_path),
+        "folder": abs_path.parent.name,
+        "path": rel_path,
+        "updated_at": str(payload.get("updated_at") or "").strip(),
+        "progress": payload.get("progress"),
+        "page": payload.get("page"),
+    }
 
 
-def _iter_reading_positions(base_dir: Path) -> Iterator[dict[str, object]]:
-    for state_path in reading_positions_state_root(base_dir).rglob("*.json"):
+def _iter_document_state(root: Path) -> Iterator[dict[str, object]]:
+    for state_path in root.rglob("*.json"):
         payload = _read_json_object(state_path)
         if payload is not None:
             yield payload
@@ -1308,7 +1301,7 @@ def _iter_reading_positions(base_dir: Path) -> Iterator[dict[str, object]]:
 def latest_reading_url(base_dir: Path) -> str | None:
     documents = (
         (document[0], document[1])
-        for payload in _iter_reading_positions(base_dir)
+        for payload in _iter_document_state(reading_positions_state_root(base_dir))
         if (document := _reading_position_document(base_dir, payload)) is not None
     )
     latest = max(documents, default=None)
@@ -1316,14 +1309,19 @@ def latest_reading_url(base_dir: Path) -> str | None:
 
 
 def collect_site_history_entries(base_dir: Path) -> list[dict[str, object]]:
-    scanned: list[tuple[float, dict[str, object]]] = []
-    for payload in _iter_reading_positions(base_dir):
-        history_entry = _history_entry_from_position(base_dir, payload)
-        if history_entry is not None:
-            scanned.append(history_entry)
+    latest: dict[str, tuple[float, Path, dict[str, object]]] = {}
+    for root in (reading_history_state_root(base_dir), reading_positions_state_root(base_dir)):
+        for payload in _iter_document_state(root):
+            document = _reading_position_document(base_dir, payload)
+            if document is None:
+                continue
+            timestamp, rel_path, abs_path = document
+            previous = latest.get(rel_path)
+            if previous is None or timestamp > previous[0]:
+                latest[rel_path] = (timestamp, abs_path, payload)
 
-    scanned.sort(key=lambda item: (item[0], str(item[1].get("path") or "")), reverse=True)
-    return [entry for _, entry in scanned]
+    ordered = sorted(latest, key=lambda rel_path: (latest[rel_path][0], rel_path), reverse=True)
+    return [_history_entry(rel_path, latest[rel_path][1], latest[rel_path][2]) for rel_path in ordered]
 
 
 def _history_index_payload(base_dir: Path) -> dict[str, object]:
@@ -1336,10 +1334,7 @@ def _history_index_payload(base_dir: Path) -> dict[str, object]:
 def write_site_history_index(base_dir: Path) -> Path:
     output = site_root(base_dir) / "history-index.json"
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(
-        json.dumps(_history_index_payload(base_dir), ensure_ascii=False, separators=(",", ":")),
-        encoding="utf-8",
-    )
+    _write_site_index(output, _history_index_payload(base_dir))
     return output
 
 
@@ -1352,12 +1347,15 @@ def _search_index_payload(search_entries: list[dict[str, str]]) -> dict[str, obj
 
 
 def _write_site_search_index(base_dir: Path, search_entries: list[dict[str, str]]) -> None:
-    output = site_root(base_dir) / "search-index.json"
+    _write_site_index(site_root(base_dir) / "search-index.json", _search_index_payload(search_entries))
+
+
+def _write_site_index(output: Path, payload: dict[str, object]) -> None:
     stream = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=output.parent, delete=False)
     temporary = Path(stream.name)
     try:
         with stream:
-            stream.write(json.dumps(_search_index_payload(search_entries), ensure_ascii=False, separators=(",", ":")))
+            stream.write(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
         if output.exists():
             temporary.chmod(output.stat().st_mode & 0o777)
         temporary.replace(output)
