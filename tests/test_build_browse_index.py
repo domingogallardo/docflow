@@ -227,6 +227,8 @@ def test_build_browse_site_generates_indexes_and_actions(tmp_path: Path):
     assert "data-dg-search-tweets" in site_home_content
     assert "data-dg-search-summaries" in site_home_content
     assert "data-dg-history-link>History</a>" in site_home_content
+    assert ".dg-history-results li+li{margin-top:8px}" in site_home_content
+    assert "isHistory?'dg-search-results dg-history-results':'dg-search-results'" in site_home_content
     assert "dg-browse-search-data" not in site_home_content
     assert "dg-search-suggestions" not in site_home_content
     assert '"stem": "doc"' not in site_home_content
