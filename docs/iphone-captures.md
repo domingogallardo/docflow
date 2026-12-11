@@ -63,7 +63,7 @@ the intranet indexes. Only an archived, nonempty Markdown/HTML pair completes
 the capture. Login/paywall/extraction failures remain pending for the next run
 and are shown in `status.md`; browser recovery is a manual follow-up.
 
-Cron runs at **23:30 each day**, in the Mac's local timezone, via
+Cron runs at **minute 30 of every hour**, in the Mac's local timezone, via
 `computer-ops/ops/bin/docflow_captures.sh`. Output joins the existing
 `~/Library/Logs/remotecontrol/docflow.cron.log`. Like the other cron jobs, it
 does not wake a sleeping Mac or catch up a missed run.

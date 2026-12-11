@@ -111,7 +111,7 @@ This file stores stable, reusable operational notes for future agent runs.
 - Durable receipts are in `BASE_DIR/state/capture_queue.json`. Downloaded captures
   are completed only after a nonempty Markdown/HTML pair reaches `Posts`.
 - `bin/docflow-captures.sh` shares the full cron's `docflow-all.lock`. The
-  `computer-ops` capture wrapper is scheduled nightly at 23:30.
+  `computer-ops` capture wrapper runs at minute 30 of every hour.
 - The signed `A Docflow.shortcut` installer and device verification instructions
   are documented in `docs/iphone-captures.md`.
 

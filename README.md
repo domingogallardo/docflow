@@ -575,7 +575,7 @@ blocks to exclude the archive toolbar; invalid JSON-like output is still rejecte
 `urls` pipeline target.
 
 Capture URLs from an iPhone using the `A Docflow` share-sheet/Unread shortcut.
-Its append-only iCloud queue is consumed nightly by the existing cron at 23:30.
+Cron processes its append-only iCloud queue at minute 30 of every hour (Mac local time).
 To inspect or process it manually, run `bash bin/docflow-captures.sh --dry-run`
 or `bash bin/docflow-captures.sh`. Failed captures stay pending, and completed
 captures require an archived Markdown/HTML pair. See
