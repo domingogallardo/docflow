@@ -247,6 +247,8 @@ class BrowseEntry:
     filter_text: str = ""
     filter_terms: tuple[str, ...] = ()
     display_name: str | None = None
+    in_reading: bool = False
+    in_done: bool = False
 
 
 def _safe_quote_component(value: str) -> str:
@@ -889,10 +891,11 @@ def _render_entry(entry: BrowseEntry) -> str:
     esc_name = html.escape(display_name)
     count_html = f" <span class='dg-count'>({entry.item_count})</span>" if entry.item_count is not None else ""
 
-    prefix = (
-        ("🟡 " if entry.highlighted else "")
-        + entry.icon
-    )
+    prefix = ("🟡 " if entry.highlighted else "") + entry.icon
+    if entry.in_done:
+        prefix = "<span class='dg-done' role='img' aria-label='In Done' title='In Done'>✅</span> " + prefix
+    elif entry.in_reading:
+        prefix = "<span class='dg-reading' role='img' aria-label='In Reading' title='In Reading'>⚡</span> " + prefix
     cls_attr = _entry_classes(entry)
     attrs = f"{cls_attr} data-dg-sort-mtime='{_sort_mtime(entry):.6f}'"
     if not entry.is_dir:
@@ -1439,8 +1442,7 @@ def _dir_has_visible_entries(
     cache: dict[str, bool],
     *,
     base_dir: Path,
-    reading_items: dict[str, dict],
-    done_items: dict[str, dict],
+    hidden_paths: set[str],
 ) -> bool:
     key = str(path.resolve())
     cached = cache.get(key)
@@ -1462,8 +1464,7 @@ def _dir_has_visible_entries(
                             Path(entry.path),
                             cache,
                             base_dir=base_dir,
-                            reading_items=reading_items,
-                            done_items=done_items,
+                            hidden_paths=hidden_paths,
                         ):
                             cache[key] = True
                             return True
@@ -1473,7 +1474,7 @@ def _dir_has_visible_entries(
                                 rel = rel_path_from_abs(base_dir, Path(entry.path))
                             except Exception:
                                 continue
-                            if rel in reading_items or rel in done_items:
+                            if rel in hidden_paths:
                                 continue
                             cache[key] = True
                             return True
@@ -1492,8 +1493,7 @@ def _count_visible_files(
     cache: dict[str, int],
     *,
     base_dir: Path,
-    reading_items: dict[str, dict],
-    done_items: dict[str, dict],
+    hidden_paths: set[str],
 ) -> int:
     key = str(path.resolve())
     cached = cache.get(key)
@@ -1515,8 +1515,7 @@ def _count_visible_files(
                             Path(entry.path),
                             cache,
                             base_dir=base_dir,
-                            reading_items=reading_items,
-                            done_items=done_items,
+                            hidden_paths=hidden_paths,
                         )
                     else:
                         if _is_visible_file_name(name):
@@ -1524,7 +1523,7 @@ def _count_visible_files(
                                 rel = rel_path_from_abs(base_dir, Path(entry.path))
                             except Exception:
                                 continue
-                            if rel in reading_items or rel in done_items:
+                            if rel in hidden_paths:
                                 continue
                             total += 1
                 except OSError:
@@ -1543,8 +1542,7 @@ def _annotate_root_year_counts(
     abs_dir: Path,
     entries: list[BrowseEntry],
     base_dir: Path,
-    reading_items: dict[str, dict],
-    done_items: dict[str, dict],
+    hidden_paths: set[str],
 ) -> list[BrowseEntry]:
     if rel_dir != Path(".") or category not in YEAR_COUNT_CATEGORIES:
         return entries
@@ -1558,8 +1556,7 @@ def _annotate_root_year_counts(
                 child_abs,
                 count_cache,
                 base_dir=base_dir,
-                reading_items=reading_items,
-                done_items=done_items,
+                hidden_paths=hidden_paths,
             )
             annotated.append(replace(entry, item_count=item_count))
             continue
@@ -1621,6 +1618,7 @@ def _scan_directory(
     abs_dir: Path,
     reading_items: dict[str, dict],
     done_items: dict[str, dict],
+    hidden_paths: set[str],
     visibility_cache: dict[str, bool],
     filter_source_cache: dict[str, object] | None = None,
 ) -> tuple[list[BrowseEntry], list[str], int]:
@@ -1649,8 +1647,7 @@ def _scan_directory(
                             child_abs,
                             visibility_cache,
                             base_dir=base_dir,
-                            reading_items=reading_items,
-                            done_items=done_items,
+                            hidden_paths=hidden_paths,
                         ):
                             continue
 
@@ -1674,7 +1671,7 @@ def _scan_directory(
 
                 abs_path = Path(fs_entry.path)
                 rel = rel_path_from_abs(base_dir, abs_path)
-                if rel in reading_items or rel in done_items:
+                if rel in hidden_paths:
                     continue
 
                 file_count += 1
@@ -1702,6 +1699,8 @@ def _scan_directory(
                         icon=_icon_for_filename(name),
                         rel_path=rel,
                         highlighted=highlighted,
+                        in_reading=rel in reading_items,
+                        in_done=rel in done_items,
                         temporal_epoch=temporal_epoch,
                         summary=preview.summary,
                         display_name=preview.name,
@@ -1748,12 +1747,15 @@ def _write_category_directory_page(
             page_cache["filter_sources"] = raw_source_cache
         filter_source_cache = raw_source_cache
 
+    hidden_paths = set() if category == "posts" else done_items.keys() | reading_items.keys()
+
     entries, child_dirs, direct_files = _scan_directory(
         base_dir=base_dir,
         category=category,
         abs_dir=abs_dir,
         reading_items=reading_items,
         done_items=done_items,
+        hidden_paths=hidden_paths,
         visibility_cache=visibility_cache,
         filter_source_cache=filter_source_cache,
     )
@@ -1770,8 +1772,7 @@ def _write_category_directory_page(
         abs_dir=abs_dir,
         entries=entries,
         base_dir=base_dir,
-        reading_items=reading_items,
-        done_items=done_items,
+        hidden_paths=hidden_paths,
     )
     controls_html = None
     if category == "posts":
@@ -2663,6 +2664,8 @@ def rebuild_browse_for_path(base_dir: Path, rel_path: str) -> dict[str, object]:
             if cursor.parent == Path("."):
                 break
             cursor = cursor.parent
+        if category == "posts":
+            dirs_to_update.append(Path("."))
 
     updated_paths: list[str] = []
     for target_rel_dir in dirs_to_update:

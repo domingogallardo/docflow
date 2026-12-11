@@ -53,6 +53,8 @@ DEFAULT_CLIPPER_CLI = (
 URL_RE = re.compile(r"https?://[^\s<>\"]+")
 DATA_IMAGE_RE = re.compile(r"data:image/[^)\s\"']+", re.IGNORECASE)
 DEFAULT_NODE_BIN = Path("/opt/homebrew/bin/node")
+DEFAULT_MIN_BODY_CHARS = 200
+DEFAULT_MIN_BODY_WORDS = 40
 ESCAPED_JSON_NOISE_RE = re.compile(r"\\n|\\/|\\u[0-9A-Fa-f]{4}")
 ESCAPED_JSON_WRAPPER_RE = re.compile(r'^\s*\\\["')
 ESCAPED_MARKDOWN_DESTINATION_RE = re.compile(r'!?\[[^\]]*\]\(\\"')
@@ -378,6 +380,32 @@ def _medium_rss_article(url: str) -> str | None:
     return None
 
 
+def _is_app_store_story(url: str) -> bool:
+    parsed = urlparse(url)
+    return parsed.hostname == "apps.apple.com" and "/story/" in parsed.path
+
+
+def _restore_app_store_images(soup: BeautifulSoup, base_url: str) -> None:
+    """Give Clipper a usable img URL from Apple's responsive artwork."""
+    placeholder = "https://apps.apple.com/assets/artwork/1x1.gif"
+    for picture in soup.find_all("picture"):
+        image = picture.find("img", recursive=False)
+        if image is None or urljoin(base_url, str(image.get("src", ""))) != placeholder:
+            continue
+        for source in picture.find_all("source", recursive=False):
+            candidates = []
+            for item in str(source.get("srcset", "")).split(","):
+                parts = item.split()
+                if len(parts) != 2 or not re.fullmatch(r"[1-9][0-9]*w", parts[1]):
+                    continue
+                url = urljoin(base_url, parts[0])
+                if urlparse(url).scheme in {"http", "https"}:
+                    candidates.append((int(parts[1][:-1]), url))
+            if candidates:
+                image["src"] = max(candidates)[1]
+                break
+
+
 def clean_html_for_markdown(
     html: str,
     *,
@@ -424,6 +452,8 @@ def clean_html_for_markdown(
     document_base = base_url
     if base_url and soup.base:
         document_base = urljoin(base_url, str(soup.base.get("href") or ""))
+    if base_url and _is_app_store_story(base_url):
+        _restore_app_store_images(soup, document_base or base_url)
     removed = 0
     for img in soup.find_all("img"):
         src = img.get("src") or ""
@@ -550,8 +580,8 @@ def run_clipper(
 def markdown_quality(
     markdown: str,
     *,
-    min_chars: int = 800,
-    min_words: int = 120,
+    min_chars: int = DEFAULT_MIN_BODY_CHARS,
+    min_words: int = DEFAULT_MIN_BODY_WORDS,
 ) -> MarkdownQuality:
     """Decide whether generated Markdown looks like article content."""
     body = strip_frontmatter(markdown).strip()
@@ -762,8 +792,8 @@ def download_url_to_markdown(
     node_bin: str = "node",
     keep_html_dir: Path | None = None,
     remove_data_images: bool = True,
-    min_chars: int = 800,
-    min_words: int = 120,
+    min_chars: int = DEFAULT_MIN_BODY_CHARS,
+    min_words: int = DEFAULT_MIN_BODY_WORDS,
     source_x_post_url: str | None = None,
     tweet_weekly_week: str = "",
 ) -> ArticleDownloadResult:
@@ -834,6 +864,8 @@ def download_url_to_markdown(
                             extra_metadata[ORIGINAL_PUBLISHED_SOURCE_KEY] = "rss:pubDate"
                     if url.rstrip("/") != final_url.rstrip("/"):
                         extra_metadata["docflow_original_url"] = url
+                    if _is_app_store_story(final_url):
+                        extra_metadata["docflow_post_url"] = final_url
                     if source_x_post_url and source_x_post_url.startswith(
                         ("http://", "https://")
                     ):
@@ -915,13 +947,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--min-chars",
         type=int,
-        default=800,
+        default=DEFAULT_MIN_BODY_CHARS,
         help="Minimum Markdown body characters required before accepting an attempt.",
     )
     parser.add_argument(
         "--min-words",
         type=int,
-        default=120,
+        default=DEFAULT_MIN_BODY_WORDS,
         help="Minimum Markdown body words required before accepting an attempt.",
     )
     return parser.parse_args(argv)

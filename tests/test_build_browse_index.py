@@ -841,8 +841,13 @@ def test_content_filter_pool_fallback_uses_statistical_coverage(monkeypatch):
     assert "single oddity" not in pool
 
 
-def test_browse_hides_reading_items_without_touching_mtime(tmp_path: Path):
+@pytest.mark.parametrize(("set_stage", "icon"), [
+    (site_state.set_reading_path, "⚡"),
+    (site_state.set_done_path, "✅"),
+])
+def test_browse_shows_staged_posts_at_download_date_without_touching_mtime(tmp_path: Path, monkeypatch, set_stage, icon):
     base = tmp_path / "base"
+    monkeypatch.setattr(build_browse_index, "_local_today", lambda: date(2026, 12, 11))
     posts = base / "Posts" / "Posts 2026"
     posts.mkdir(parents=True)
 
@@ -850,87 +855,55 @@ def test_browse_hides_reading_items_without_touching_mtime(tmp_path: Path):
     second = posts / "b.html"
     first.write_text("<html><title>A</title><body>A</body></html>", encoding="utf-8")
     second.write_text("<html><title>B</title><body>B</body></html>", encoding="utf-8")
-    os.utime(first, (1_700_000_100, 1_700_000_100))
-    os.utime(second, (1_700_000_000, 1_700_000_000))
+    first.with_suffix(".md").write_text("---\ndocflow_ingested_at: 2026-03-20T12:00:00Z\n---\n")
+    second.with_suffix(".md").write_text("---\ndocflow_ingested_at: 2026-02-20T12:00:00Z\n---\n")
+    os.utime(first, (1_700_000_000, 1_700_000_000))
+    os.utime(second, (1_700_000_100, 1_700_000_100))
 
     mtime_b_before = second.stat().st_mtime
-    site_state.set_reading_path(base, "Posts/Posts 2026/b.html")
+    set_stage(base, "Posts/Posts 2026/b.html")
 
     build_browse_index.build_browse_site(base)
     year_page = base / "_site" / "browse" / "posts" / "Posts 2026" / "index.html"
     html = year_page.read_text(encoding="utf-8")
 
-    assert "b.html" not in html
-    assert "a.html" in html
-    assert abs(second.stat().st_mtime - mtime_b_before) < 0.001
-    assert "<span class='dg-date'> — " not in html
+    assert html.index(">a.html</a>") < html.index(">b.html</a>")
+    assert html.index("Febrero 2026</h3>") < html.index(">b.html</a>")
+    assert html.count(icon) == 1
+    assert second.stat().st_mtime == mtime_b_before
 
 
-def test_browse_hides_recently_staged_items(tmp_path: Path, monkeypatch):
-    base = tmp_path / "base"
-    posts = base / "Posts" / "Posts 2026"
+def test_browse_shows_year_with_only_a_reading_post(tmp_path: Path):
+    posts = tmp_path / "Posts" / "Posts 2026"
     posts.mkdir(parents=True)
+    (posts / "reading.html").write_text("<html><body>Reading</body></html>", encoding="utf-8")
+    site_state.set_reading_path(tmp_path, "Posts/Posts 2026/reading.html")
 
-    reading_doc = posts / "reading.html"
-    done_doc = posts / "done.html"
-    rest_doc = posts / "rest.html"
-    reading_doc.write_text("<html><body>Reading</body></html>", encoding="utf-8")
-    done_doc.write_text("<html><body>Done</body></html>", encoding="utf-8")
-    rest_doc.write_text("<html><body>Rest</body></html>", encoding="utf-8")
+    counts = build_browse_index.build_browse_site(tmp_path)
+    root = tmp_path / "_site" / "browse" / "posts"
 
-    os.utime(reading_doc, (1_700_000_050, 1_700_000_050))
-    os.utime(done_doc, (1_700_000_100, 1_700_000_100))
-    # Keep a very recent mtime so rest beats done once done has no stage priority.
-    os.utime(rest_doc, (1_900_000_200, 1_900_000_200))
-
-    times = iter(["2026-02-01T10:00:00Z", "2026-02-01T10:00:05Z"])
-    monkeypatch.setattr(site_state, "_utc_now_iso", lambda: next(times))
-    site_state.set_reading_path(base, "Posts/Posts 2026/reading.html")
-    site_state.set_done_path(base, "Posts/Posts 2026/done.html")
-
-    build_browse_index.build_browse_site(base)
-    year_page = base / "_site" / "browse" / "posts" / "Posts 2026" / "index.html"
-    html = year_page.read_text(encoding="utf-8")
-
-    assert "reading.html" not in html
-    assert "done.html" not in html
-    assert "rest.html" in html
+    assert counts["posts"] == 1
+    assert "Posts 2026/</a> <span class='dg-count'>(1)</span>" in (root / "index.html").read_text()
+    assert "⚡" in (root / "Posts 2026" / "index.html").read_text()
 
 
-def test_browse_hides_reading_and_done(tmp_path: Path, monkeypatch):
+def test_browse_hides_reading_pdfs_and_done_pdfs(tmp_path: Path):
     base = tmp_path / "base"
-    posts = base / "Posts" / "Posts 2026"
-    posts.mkdir(parents=True)
+    pdfs = base / "Pdfs" / "Pdfs 2026"
+    pdfs.mkdir(parents=True)
+    for name in ("reading.pdf", "done.pdf", "other.pdf"):
+        (pdfs / name).touch()
 
-    reading = posts / "reading.html"
-    done_old = posts / "done-old.html"
-    done_new = posts / "done-new.html"
-    other = posts / "other.html"
-    reading.write_text("<html><body>Reading</body></html>", encoding="utf-8")
-    done_old.write_text("<html><body>Done old</body></html>", encoding="utf-8")
-    done_new.write_text("<html><body>Done new</body></html>", encoding="utf-8")
-    other.write_text("<html><body>Other</body></html>", encoding="utf-8")
-
-    os.utime(reading, (1_700_000_000, 1_700_000_000))
-    os.utime(done_old, (1_700_000_400, 1_700_000_400))
-    os.utime(done_new, (1_700_000_100, 1_700_000_100))
-    os.utime(other, (1_700_000_900, 1_700_000_900))
-
-    done_times = iter(["2026-02-01T10:00:00Z", "2026-02-01T10:00:05Z", "2026-02-01T10:00:10Z"])
-    monkeypatch.setattr(site_state, "_utc_now_iso", lambda: next(done_times))
-
-    site_state.set_reading_path(base, "Posts/Posts 2026/reading.html")
-    site_state.set_done_path(base, "Posts/Posts 2026/done-old.html")
-    site_state.set_done_path(base, "Posts/Posts 2026/done-new.html")
+    site_state.set_reading_path(base, "Pdfs/Pdfs 2026/reading.pdf")
+    site_state.set_done_path(base, "Pdfs/Pdfs 2026/done.pdf")
 
     build_browse_index.build_browse_site(base)
-    year_page = base / "_site" / "browse" / "posts" / "Posts 2026" / "index.html"
+    year_page = base / "_site" / "browse" / "pdfs" / "Pdfs 2026" / "index.html"
     html = year_page.read_text(encoding="utf-8")
 
-    assert "reading.html" not in html
-    assert "done-new.html" not in html
-    assert "done-old.html" not in html
-    assert "other.html" in html
+    assert "reading.pdf" not in html
+    assert "done.pdf" not in html
+    assert "other.pdf" in html
 
 
 def test_tweets_listing_hides_secondary_title_text(tmp_path: Path):
@@ -1209,7 +1182,6 @@ def test_rebuild_browse_for_path_updates_only_target_branch(tmp_path: Path):
     target_page = base / "_site" / "browse" / "posts" / "Posts 2026" / "index.html"
     category_root_page = base / "_site" / "browse" / "posts" / "index.html"
     untouched_mtime_before = untouched_page.stat().st_mtime
-    category_root_mtime_before = category_root_page.stat().st_mtime
 
     site_state.set_done_path(base, "Posts/Posts 2026/new.html")
     time.sleep(1.1)
@@ -1219,10 +1191,10 @@ def test_rebuild_browse_for_path_updates_only_target_branch(tmp_path: Path):
     assert result["category"] == "posts"
     assert "/browse/posts/Posts 2026/" in result["updated"]
     target_content = target_page.read_text(encoding="utf-8")
-    assert "new.html" not in target_content
-    assert "🟢" not in target_content
+    assert "new.html" in target_content
+    assert "✅" in target_content
     assert abs(untouched_page.stat().st_mtime - untouched_mtime_before) < 0.001
-    assert abs(category_root_page.stat().st_mtime - category_root_mtime_before) < 0.001
+    assert "Posts 2026/</a> <span class='dg-count'>(1)</span>" in category_root_page.read_text(encoding="utf-8")
 
 
 def test_posts_use_only_saved_browse_topics(tmp_path, monkeypatch):
@@ -1261,7 +1233,9 @@ def test_posts_use_only_saved_browse_topics(tmp_path, monkeypatch):
     root = tmp_path / "_site" / "browse" / "posts"
 
     page = BeautifulSoup((root / "Posts 2026/index.html").read_text(), "html.parser")
-    assert [b.get_text() for b in page.select("button[data-dg-content-filter]")] == ["Programar con IA", "Otros"]
+    assert [b.get_text() for b in page.select("button[data-dg-content-filter]")] == [
+        "Programar con IA", "Mundo Apple", "Otros",
+    ]
     assert len(page.select("[data-dg-random-post]")) == 1
     assert not page.select("[data-dg-content-filter-pool], [data-dg-content-filter-random]")
     assert [li.a.get_text() for li in page.select("li[data-dg-filter-terms='[\"programar_con_ia\"]']")] == [
@@ -1271,7 +1245,7 @@ def test_posts_use_only_saved_browse_topics(tmp_path, monkeypatch):
         "unassigned.html"
     ]
     assert page.find("a", string="pending.html").find_parent("li")["data-dg-filter-terms"] == "[]"
-    assert not page.find("a", string="moved.html")
+    assert page.find("a", string="moved.html").find_parent("li").select_one(".dg-reading")
 
     old_page = BeautifulSoup((root / "Posts 2025/index.html").read_text(), "html.parser")
     assert old_page.select_one("[data-dg-random-post]")

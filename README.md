@@ -71,7 +71,8 @@ Podcast snippets are typically captured in [Snipd](https://www.snipd.com) and th
   folder labels and the preview card under the finger. Scrolling and pinch zoom stay native.
   Desktop right-click and links without a summary keep their native menus.
   Documents without a saved summary have no preview; no AI calls are made.
-- Browse hides items already in Reading / Done.
+- Browse marks posts in Reading with ⚡ and posts in Done with ✅. Both keep their usual download-date order.
+- Browse hides other document types while they are in Reading or Done.
 - A 🐦 at the start of a post title marks a link to a tweet selected in a weekly review.
 - Posts 2026 displays saved topic filters at threshold 0.5. Each button appears when it matches at least one visible post. Posts years without assignments show no topic filters.
 - Posts shows up to six topic buttons. **Otros** stays visible when there are reviewed posts without assignments. **🎲 Temas** shuffles the available topics while keeping the active filter. **🎲 Artículo** opens a random post from the active filter or the whole year.
@@ -400,10 +401,15 @@ regardless of whether their text mentions comments.
 Duplicate `noscript` image fallbacks alongside responsive photos are removed
 before extraction, preventing two sizes of the same photo from appearing in the
 saved article. Images available only through a fallback are retained.
+For App Store stories, Docflow resolves Apple's placeholder images to the
+artwork URLs supplied in the page's responsive image markup.
 Inline `data:image` video posters are removed without dropping the video or its
 source URLs. Quality validation ignores image-data strings inside code examples,
 while still rejecting actual inline image payloads. Hugging Face blog fallback
 extraction targets the article body to avoid author avatars and comments.
+By default, the clipper requires at least 200 characters and 40 words in the
+Markdown body, excluding front matter. The CLI accepts `--min-chars` and
+`--min-words` to override these minimums for a run.
 For Medium profiles and publications hosted on `medium.com`, Docflow first
 looks for the exact article in the public RSS feed. It uses the full feed
 content with its images and captions when available and falls back to clipping

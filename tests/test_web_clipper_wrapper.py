@@ -205,6 +205,29 @@ def test_clean_html_keeps_data_images_when_removal_is_disabled():
     assert "data:image/png;base64,AAAA" in cleaned
 
 
+def test_clean_html_restores_app_store_artwork():
+    from bs4 import BeautifulSoup
+
+    html = """
+    <figure><picture>
+      <source srcset="https://is1-ssl.mzstatic.com/large.webp 1200w,/small.webp 320w">
+      <source srcset="https://is1-ssl.mzstatic.com/large.jpg 1200w">
+      <img src="/assets/artwork/1x1.gif" alt="Scene">
+    </picture><figcaption>Scene caption</figcaption></figure>
+    <picture><source srcset="invalid"><img src="/assets/artwork/1x1.gif"></picture>
+    <picture><source srcset="/other.jpg 500w"><img src="/real.jpg"></picture>
+    """
+    cleaned, _ = clean_html_for_markdown(html, base_url="https://apps.apple.com/es/story/id123")
+    soup = BeautifulSoup(cleaned, "html.parser")
+    assert [img["src"] for img in soup.find_all("img")] == [
+        "https://is1-ssl.mzstatic.com/large.webp",
+        "https://apps.apple.com/assets/artwork/1x1.gif",
+        "https://apps.apple.com/real.jpg",
+    ]
+    assert soup.find("img")["alt"] == "Scene"
+    assert soup.find("figcaption").get_text() == "Scene caption"
+
+
 def test_clean_html_removes_script_and_template_payloads_but_keeps_article_content():
     html = """
     <article><p>Visible article text.</p></article>
@@ -453,6 +476,18 @@ def test_markdown_quality_accepts_article_body():
 
     assert quality.usable
     assert quality.reason == "ok"
+
+
+@pytest.mark.parametrize(("body", "reason"), [
+    ("word " * 39 + "words", "ok"),
+    ("word " * 39 + "word", "body too short"),
+    ("article " * 38 + "article", "too few words"),
+])
+def test_markdown_quality_default_minimums(body, reason):
+    quality = markdown_quality(f"---\ntitle: Ignored for length\n---\n{body}")
+
+    assert quality.usable == (reason == "ok")
+    assert quality.reason == reason
 
 
 def test_markdown_quality_rejects_data_images():

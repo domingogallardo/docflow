@@ -8,6 +8,7 @@ This file stores stable, reusable operational notes for future agent runs.
 
 - `Reading` is managed through state, not by moving files into stage directories.
 - Canonical source of truth for Reading: `BASE_DIR/state/reading.json`.
+- Browse shows posts in Reading with ⚡ and posts in Done with ✅, using the usual post dates.
 - To move an item to Reading, set state with `set_reading_path` (or API `POST /api/to-reading`) using normalized relative paths (for example `Posts/Posts 2026/file.html`).
 - To move an item to Done, use `set_done_path` (or API `POST /api/to-done`) from Browse or Reading.
 - On `POST /api/to-done`, `reading_at` is copied into `done.json` as `reading_started_at`.

@@ -317,9 +317,10 @@ class DocflowApp:
 
     def rebuild_for_stage_transition(self, rel_path: str, before_stage: str, after_stage: str) -> None:
         impacted_stages = {before_stage, after_stage}
+        in_posts = rel_path.startswith("Posts/")
         self.rebuild_for_path(
             rel_path,
-            rebuild_browse="browse" in impacted_stages,
+            rebuild_browse="browse" in impacted_stages or in_posts,
             rebuild_reading="reading" in impacted_stages,
             rebuild_done="done" in impacted_stages,
         )
@@ -519,7 +520,7 @@ class DocflowApp:
 
         self.rebuild_for_path(
             html_rel,
-            rebuild_browse=(stage == "browse"),
+            rebuild_browse=stage == "browse" or html_rel.startswith("Posts/"),
             rebuild_reading=(stage == "reading"),
             rebuild_done=(stage == "done"),
         )
@@ -541,7 +542,7 @@ class DocflowApp:
         saved = save_highlights_for_path(self.base_dir, normalized, payload)
         self.rebuild_for_path(
             normalized,
-            rebuild_browse=(stage == "browse"),
+            rebuild_browse=stage == "browse" or normalized.startswith("Posts/"),
             rebuild_reading=(stage == "reading"),
             rebuild_done=(stage == "done"),
         )

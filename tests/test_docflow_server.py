@@ -145,6 +145,7 @@ def test_api_stage_transitions_roundtrip(tmp_path: Path):
     (posts / "doc.html").write_text("<html><body>Doc</body></html>", encoding="utf-8")
 
     server, port = _start_server(base)
+    year_url = "/browse/posts/Posts%202026/"
     try:
         status, payload = _post_json(port, "/api/to-reading", {"path": rel})
         assert status == 200
@@ -152,12 +153,20 @@ def test_api_stage_transitions_roundtrip(tmp_path: Path):
         assert payload["data"]["stage"] == "reading"
         assert is_reading(base, rel) is True
         assert is_done(base, rel) is False
+        assert "⚡" in _get(port, year_url)[1]
+        assert "doc.html" in _get(port, "/reading/")[1]
 
         status, payload = _post_json(port, "/api/to-done", {"path": rel})
         assert status == 200
         assert payload["ok"] is True
         assert payload["data"]["stage"] == "done"
         assert is_done(base, rel) is True
+        _, browse_html = _get(port, year_url)
+        assert "doc.html" in browse_html
+        assert "✅" in browse_html
+        assert "⚡" not in browse_html
+        assert "doc.html" not in _get(port, "/reading/")[1]
+        assert "doc.html" in _get(port, "/done/")[1]
 
         status, payload = _post_json(port, "/api/reopen", {"path": rel})
         assert status == 200
@@ -166,6 +175,10 @@ def test_api_stage_transitions_roundtrip(tmp_path: Path):
         assert payload["data"]["transition"] == "reopen"
         assert is_reading(base, rel) is True
         assert is_done(base, rel) is False
+        _, browse_html = _get(port, year_url)
+        assert "⚡" in browse_html
+        assert "✅" not in browse_html
+        assert "Posts%202026/" in _get(port, "/browse/posts/")[1]
 
         status, payload = _post_json(port, "/api/to-browse", {"path": rel})
         assert status == 200
@@ -173,6 +186,10 @@ def test_api_stage_transitions_roundtrip(tmp_path: Path):
         assert payload["data"]["stage"] == "browse"
         assert is_reading(base, rel) is False
         assert is_done(base, rel) is False
+        _, browse_html = _get(port, year_url)
+        assert "doc.html" in browse_html
+        assert "⚡" not in browse_html
+        assert "✅" not in browse_html
     finally:
         server.shutdown()
         server.server_close()
@@ -2023,14 +2040,14 @@ def test_to_done_does_not_rewrite_unrelated_browse_branch(tmp_path: Path):
         assert abs(untouched_page.stat().st_mtime - untouched_mtime_before) < 0.001
         status, html = _get(port, "/browse/posts/Posts%202026/")
         assert status == 200
-        assert "new.html" not in html
-        assert "🟢" not in html
+        assert "new.html" in html
+        assert "✅" in html
     finally:
         server.shutdown()
         server.server_close()
 
 
-def test_api_to_done_from_reading_rebuilds_only_reading_and_done(tmp_path: Path, monkeypatch):
+def test_api_to_done_from_reading_rebuilds_posts_browse_reading_and_done(tmp_path: Path, monkeypatch):
     base = tmp_path / "base"
     posts = base / "Posts" / "Posts 2026"
     posts.mkdir(parents=True)
@@ -2058,10 +2075,10 @@ def test_api_to_done_from_reading_rebuilds_only_reading_and_done(tmp_path: Path,
     result = app.api_to_done(rel)
     assert result["stage"] == "done"
     assert result["changed"] is True
-    assert calls == ["reading", "done"]
+    assert calls == ["browse", "reading", "done"]
 
 
-def test_api_to_reading_from_done_rebuilds_only_done_and_reading(tmp_path: Path, monkeypatch):
+def test_api_to_reading_from_done_rebuilds_posts_browse_reading_and_done(tmp_path: Path, monkeypatch):
     base = tmp_path / "base"
     posts = base / "Posts" / "Posts 2026"
     posts.mkdir(parents=True)
@@ -2089,4 +2106,4 @@ def test_api_to_reading_from_done_rebuilds_only_done_and_reading(tmp_path: Path,
     result = app.api_to_reading(rel)
     assert result["stage"] == "reading"
     assert result["changed"] is True
-    assert calls == ["reading", "done"]
+    assert calls == ["browse", "reading", "done"]
