@@ -13,7 +13,7 @@ from utils.markdown_utils import split_front_matter, upsert_front_matter, sync_m
 def podcast_episode_id(text: str) -> str | None:
     """Read the stable episode ID from Snipd's episode metadata link."""
     match = re.search(
-        r"^-\s*Episode link:.*?https://share\.snipd\.com/episode/([\w-]+)",
+        r"^-\s*Episode (?:link|URL):.*?https://share\.snipd\.com/episode/([\w-]+)",
         text, re.MULTILINE,
     )
     return match.group(1) if match else None
@@ -95,14 +95,13 @@ def move_podcast_files(files: list[Path], destination: Path, *, base_dir: Path) 
 
 
 def is_podcast_file(file_path: Path) -> bool:
-    """Detect whether an MD file is a Snipd-exported podcast."""
+    """Only process Docflow-tagged episodes, leaving full transcripts to Markdown."""
+    if file_path.suffix.lower() != ".md":
+        return False
     try:
-        if file_path.suffix.lower() != '.md':
-            return False
-        content = file_path.read_text(encoding="utf-8", errors="ignore")
-        meta, _ = split_front_matter(content)
-        return str(meta.get("source", "")).lower() == "podcast"
-    except Exception:
+        meta, _ = split_front_matter(file_path.read_text(encoding="utf-8", errors="ignore"))
+        return meta.get("source") == "podcast" and meta.get("podcast_content_type") != "transcript"
+    except OSError:
         return False
 
 

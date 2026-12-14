@@ -18,7 +18,10 @@ def test_podcast_processor_with_podcasts(tmp_path):
     
     # Create a test podcast file.
     podcast_file = incoming / "test_podcast.md" 
-    podcast_content = """# Test Podcast
+    podcast_content = """---
+source: podcast
+---
+# Test Podcast
 
 ## Episode metadata
 - Episode title: Amazing Episode
@@ -26,8 +29,8 @@ def test_podcast_processor_with_podcasts(tmp_path):
 - Owner / Host: Host Name
 
 ## Snips
-- This is a great content with some <details><summary>Click to expand</summary>More details</details>
-- Another snippet with 🎧 [Play snip](https://share.snipd.com/snip/test123)
+### [00:30] Episode opening
+[🎧 Play snip](https://share.snipd.com/snip/test123)
 """
     podcast_file.write_text(podcast_content)
     
@@ -75,102 +78,21 @@ def test_podcast_processor_no_podcasts(tmp_path, capsys):
     assert "📻 No podcast files found to process" in captured.out
 
 
-def test_podcast_processor_clean_snipd_features(tmp_path):
-    """Test that verifies Snipd-specific cleaning."""
-    
-    # Prepare.
+def test_manual_snips_and_transcripts_are_not_processed_as_staged_episodes(tmp_path):
     incoming = tmp_path / "Incoming"
     incoming.mkdir()
-    destination = tmp_path / "Podcasts"
-    
-    # Create a file with Snipd-specific elements.
-    podcast_file = incoming / "snipd_test.md"
-    podcast_content = """# Snipd Test
+    raw = "# Episode\n## Episode metadata\n- Episode title: Title\n## Snips\n"
+    files = {
+        "manual.md": raw,
+        "combined.md": raw + raw,
+        "transcript.md": "---\nsource: podcast\npodcast_content_type: transcript\n---\n## Transcript\n",
+    }
+    for name, body in files.items():
+        (incoming / name).write_text(body)
 
-## Episode metadata
-- Episode title: Test Episode
-- Show: Test Show
+    assert PodcastProcessor(incoming, tmp_path / "Podcasts").process_podcasts() == []
+    assert {p.name: p.read_text() for p in incoming.iterdir()} == files
 
-## Snips
-- Content with horizontal rule below:
----
-- Content with details: <details><summary>Click to expand</summary>Hidden content</details>
-- Audio link: 🎧 [Play snip](https://share.snipd.com/snip/abc123)
-- Line breaks: Content<br/>with<br/>> quoted text
-"""
-    podcast_file.write_text(podcast_content)
-    
-    # Create processor.
-    processor = PodcastProcessor(incoming, destination)
-    
-    # Execute.
-    moved_podcasts = processor.process_podcasts()
-    
-    # Verify the file was processed.
-    assert len(moved_podcasts) >= 1
-    
-    # Verify the content was cleaned.
-    processed_md = None
-    for file in moved_podcasts:
-        if file.suffix == '.md':
-            processed_md = file
-            break
-    
-    assert processed_md is not None
-    content = processed_md.read_text()
-    front_matter, body = U.split_front_matter(content)
-
-    # Verify Snipd-specific elements were removed.
-    assert front_matter.get("source") == "podcast"
-    assert "\n---\n" not in body  # Horizontal rules removed
-    assert "<details>" not in body  # <details> tags removed
-    assert "🎧 [Play snip]" not in body  # Audio links replaced
-    assert "🎧 Play audio clip" in body  # New button
-    assert "br/>" not in body  # Line breaks processed
-    assert "Click to expand" not in body
-
-
-def test_podcast_processor_show_notes_promoted(tmp_path):
-    """Los bloques de show notes se elevan a títulos H2 y mantienen metadatos."""
-
-    incoming = tmp_path / "Incoming"
-    incoming.mkdir()
-    destination = tmp_path / "Podcasts"
-
-    md = incoming / "show_notes.md"
-    md.write_text(
-        """# Podcast
-
-## Episode metadata
-- Episode title: Human ChatGPT: putting Tyler Cowen to the test
-- Show: Money Talks
-- Owner / Host: The Economist
-- Episode link: [open in Snipd](https://example.com/episode)
-- Episode publish date: 2025-09-11
-<details>
-<summary>Show notes</summary>
-> Line 1<br/>> Line 2
-</details>
-
-- Show notes link: [open website](https://example.com/notes)
-- Export date: 2025-09-22T12:42
-
-## Snips
-- Snip content
-""",
-        encoding="utf-8",
-    )
-
-    processor = PodcastProcessor(incoming, destination)
-    moved = processor.process_podcasts()
-
-    processed_md = next(p for p in moved if p.suffix == ".md")
-    content = processed_md.read_text(encoding="utf-8")
-
-    assert "<details>" not in content
-    assert "## Show notes" in content
-    assert "- Show notes link" in content
-    assert "> Line 1" in content and "> Line 2" in content
 
 def test_podcast_processor_markdown_to_html_conversion(tmp_path):
     """Test that verifies Markdown to HTML conversion."""
@@ -182,7 +104,10 @@ def test_podcast_processor_markdown_to_html_conversion(tmp_path):
     
     # Create a podcast file with Markdown.
     podcast_file = incoming / "markdown_test.md"
-    podcast_content = """# Markdown Test
+    podcast_content = """---
+source: podcast
+---
+# Markdown Test
 
 ## Episode metadata
 - Episode title: HTML Test
@@ -249,7 +174,10 @@ def test_podcast_processor_mixed_files(tmp_path):
     # Create a mix of files.
     # Valid podcast file.
     podcast_file = incoming / "valid_podcast.md"
-    podcast_content = """# Valid Podcast
+    podcast_content = """---
+source: podcast
+---
+# Valid Podcast
 
 ## Episode metadata
 - Episode title: Valid Episode
@@ -282,75 +210,6 @@ def test_podcast_processor_mixed_files(tmp_path):
     assert any("Valid Show - Valid Episode" in name for name in podcast_names)
 
 
-def test_podcast_processor_splits_multi_episode_file(tmp_path):
-    """Should split a .md with multiple episodes (H1) and process separately."""
-    import re
-
-    # Prepare.
-    incoming = tmp_path / "Incoming"
-    incoming.mkdir()
-    destination = tmp_path / "Podcasts"
-
-    multi = incoming / "multi_podcast.md"
-    multi.write_text(
-        """# 579: The 2025 September Event Draft
-
-<img src=\"https://example.com/cover1.png\" width=\"200\" alt=\"Cover\" />
-
-## Episode metadata
-- Episode title: 579: The 2025 September Event Draft
-- Show: Upgrade
-- Owner / Host: Relay
-- Episode link: [open in Snipd](https://share.snipd.com/episode/aaaa)
-- Episode publish date: 2025-09-01
-
-## Snips
-- A snippet 1
-
----
-
-# Black holes in the hypergraph with Stephen Wolfram
-
-<img src=\"https://example.com/cover2.png\" width=\"200\" alt=\"Cover\" />
-
-## Episode metadata
-- Episode title: Black holes in the hypergraph with Stephen Wolfram
-- Show: The Last Theory
-- Owner / Host: Kootenay Village Ventures Inc.
-- Episode link: [open in Snipd](https://share.snipd.com/episode/bbbb)
-- Episode publish date: 2025-08-29
-
-## Snips
-- A snippet 2
-""",
-        encoding="utf-8",
-    )
-
-    processor = PodcastProcessor(incoming, destination)
-    processor.process_podcasts()
-
-    # The original file should disappear after the split.
-    assert not multi.exists()
-
-    # At least 2 MD and 2 HTML should exist in the destination.
-    md_files = list(destination.glob("*.md"))
-    html_files = list(destination.glob("*.html"))
-    assert len(md_files) >= 2
-    assert len(html_files) >= 2
-
-    # Check expected names (sanitized as in utils.extract_episode_title).
-    def sanitize(filename: str) -> str:
-        s = re.sub(r'[<>:\"/\\|?*#]', '', filename)
-        return re.sub(r"\s+", " ", s).strip()
-
-    expected1 = sanitize("Upgrade - 579: The 2025 September Event Draft")
-    expected2 = sanitize("The Last Theory - Black holes in the hypergraph with Stephen Wolfram")
-
-    md_stems = {p.stem for p in md_files}
-    assert any(stem == expected1 or stem.startswith(expected1 + " (") for stem in md_stems)
-    assert any(stem == expected2 or stem.startswith(expected2 + " (") for stem in md_stems)
-
-
 def test_podcast_processor_builds_snip_index(tmp_path):
     """Should add an index linking to each snip and anchors in titles."""
 
@@ -361,7 +220,10 @@ def test_podcast_processor_builds_snip_index(tmp_path):
 
     md = incoming / "snip_index.md"
     md.write_text(
-        """# Snip Index Episode
+        """---
+source: podcast
+---
+# Snip Index Episode
 
 ## Episode metadata
 - Episode title: Snip Index Episode
@@ -401,7 +263,10 @@ def test_podcast_processor_removes_repeated_bold_snip_titles(tmp_path):
     destination = tmp_path / "Podcasts"
     destination.mkdir()
     (incoming / "snips.md").write_text(
-        """# Test Episode
+        """---
+source: podcast
+---
+# Test Episode
 
 ## Episode metadata
 - Episode title: Test Episode
@@ -421,7 +286,7 @@ def test_podcast_processor_removes_repeated_bold_snip_titles(tmp_path):
 > **Speaker** The transcript.
 
 ### [04:00] Another snip
-🎧 [Play snip](https://share.snipd.com/snip/another)
+[🎧 Play snip](https://share.snipd.com/snip/another)
 
 **A distinct summary title**
 

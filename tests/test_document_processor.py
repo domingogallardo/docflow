@@ -77,7 +77,10 @@ def test_document_processor_integration(tmp_path):
     
     # Snipd podcast file.
     podcast_file = incoming / "snipd_test.md"
-    podcast_content = """# Test Podcast
+    podcast_content = """---
+source: podcast
+---
+# Test Podcast
 
 ## Episode metadata
 - Episode title: Test Episode
@@ -159,7 +162,10 @@ def test_process_podcasts_only(tmp_path):
     incoming.mkdir()
     
     podcast_file = incoming / "podcast.md"
-    podcast_content = """# Test Podcast
+    podcast_content = """---
+source: podcast
+---
+# Test Podcast
 
 ## Episode metadata
 - Episode title: Amazing Episode
