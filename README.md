@@ -810,3 +810,83 @@ pass descriptor 9 to nested `docflow.sh md`, avoiding a second independent lock.
 Cron calls the guarded wrapper without an external lockf. Never unlink the lock
 file or reintroduce the old external cron lock without reverting the inner guards.
 Direct calls to Python entrypoints/functions do not take this shell-level lock.
+
+### Optional: batch import from Snipd Official for Obsidian
+
+Keep capturing snips on your phone. Set up the [official Obsidian sync](https://support.snipd.com/en/articles/12750692-sync-your-snips-to-obsidian)
+in a folder outside Docflow's `Incoming` and `Podcasts` and keep **all snips**
+enabled. Do not point Docflow directly at the sync directory: Docflow moves its inputs.
+The bridge stages copies and reuses the normal podcast processor.
+
+Preview first (reads both folders; writes nothing). Use the episode ID from
+its Snipd share link for a one-episode pilot:
+
+```bash
+source "$HOME/.docflow_env"
+python3 snipd_sync.py "/path/to/Obsidian vault/Snipd" --episode-id EPISODE_ID
+```
+
+Once verified on a disposable Docflow library, the real batch entry point is:
+
+```bash
+bash bin/docflow.sh --snipd-sync "/path/to/Obsidian vault/Snipd"
+```
+
+Run it via the usual Docflow scheduler at the desired cadence, only after
+Obsidian has synced. The wrapper uses Docflow's existing ingestion lock and
+also processes any podcasts already waiting in `Incoming`.
+It doesn't change the default pipeline or install a schedule.
+Obsidian sync only runs while Obsidian is active.
+
+The bridge accepts the default Obsidian export with a canonical Snipd episode
+link and individual snip links. It uses Docflow's cover, timestamped clip links,
+snip index, and transcript formatting. The Obsidian copy keeps its embedded
+players. Publisher show notes are included when the source provides them.
+It ignores identical exports (including ones
+with only a different export date), preserves already imported snips when
+accepting more, and flags ambiguous IDs or pre-existing manual imports for
+review instead of replacing them. Do not enable “only edited snips” for this
+feed. Imports without a canonical episode link or stable individual snip links
+are not staged. Existing podcast processing, including any configured AI
+enrichment, still applies.
+
+#### Daily Snipd import
+
+The Mac runs computer-ops/ops/bin/docflow_snipd_daily.sh at 23:45 Madrid time.
+Snipd Official downloads to the Snipd folder every hour while the vault is
+open. The cron job reads the local notes. It checks today and yesterday using
+last_snip_date, including earlier days after a missed run. This tracks saved
+clips, not listening sessions without a clip. Exports without this property
+can supply an ISO snipd-created comment per clip. The complete episode is
+imported whenever it qualifies.
+
+    source "$HOME/.docflow_env"
+    python3 snipd_sync.py "$DOCFLOW_BASE_DIR/Snipd" --last-days 2 --refresh-archive
+    bash bin/docflow.sh --snipd-sync "$DOCFLOW_BASE_DIR/Snipd" --last-days 2 --refresh-archive
+
+The optional --refresh-archive flag allows updating manual exports with more
+snips or different legacy player timings. It preserves publisher notes when
+absent from Obsidian. Existing paths and document IDs are retained. New
+episodes use the publication year folder. Both files use local noon on the
+publication date for Browse ordering. The daily job skips identical exports.
+Run without the date filter to reconcile the whole vault after a long outage.
+
+#### Optional: seed a test library from Snipd MCP
+
+`snipd_mcp_to_markdown.py` accepts a local JSON list of the episode groups
+returned by Snipd's `snips_list` (merge pagination by episode before saving
+the snapshot). Optional `--transcripts` JSON files map snip ID to the turns
+returned by `snips_details`. This is a formatter, not an MCP client: it
+doesn't fetch data or reuse a ChatGPT login. Write into a private staging
+folder and preview with `snipd_sync.py` before importing. A last-30-days
+snapshot is for a disposable archive; for an existing archive, use a full
+export per episode so older snips remain included.
+
+The formatter uses the familiar Snipd layout: cover, episode metadata, clips
+with duration and interval, and speaker-labelled transcript blocks. Docflow's
+normal processor adds the clip index and renders HTML. Optional
+`--episode-details details.json` accepts an array of records keyed by
+`episode_id`, with optional `ai_episode_details.hosts`, `shownotes`, and
+`shownotes_url`. Omit this file if those values are unavailable; the formatter
+does not infer hosts or fabricate notes. The export date is when this copy is
+generated and changing that date alone does not trigger a re-import.

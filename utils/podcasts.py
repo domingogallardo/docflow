@@ -1,4 +1,5 @@
 from pathlib import Path
+from datetime import datetime
 import os
 import re
 import shutil
@@ -67,13 +68,27 @@ def move_podcast_files(files: list[Path], destination: Path, *, base_dir: Path) 
     for source in files:
         if source.suffix != ".md":
             continue
-        episode_id = snip_episode_id(source.read_text(encoding="utf-8"))
+        content = source.read_text(encoding="utf-8")
+        episode_id = snip_episode_id(content)
+        meta, _ = split_front_matter(content)
+        published = None
+        folder = destination
+        if meta.get("podcast_snipd_sync_digest") and meta.get("podcast_publish_date"):
+            try:
+                published = datetime.fromisoformat(meta["podcast_publish_date"][:10]).replace(hour=12)
+                folder = library / f"Podcasts {published.year}"
+            except ValueError:
+                print(f"Invalid publication date: {source.name}")
         target = episodes.get(episode_id) if episode_id else None
         if target is None:
-            target, _ = unique_pair(destination / source.name, destination / source.with_suffix(".html").name)
+            target, _ = unique_pair(folder / source.name, folder / source.with_suffix(".html").name)
         else:
             print(f"Updating existing podcast episode: {target.name}")
-        moved.extend(replace_podcast_pair(source, target, base_dir=base_dir))
+        pair = replace_podcast_pair(source, target, base_dir=base_dir)
+        if published:
+            for path in pair:
+                os.utime(path, (path.stat().st_atime, published.timestamp()))
+        moved.extend(pair)
         if episode_id:
             episodes[episode_id] = target
     return moved

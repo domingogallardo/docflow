@@ -55,16 +55,26 @@ done
 echo "[$(date -Iseconds)] Docflow: year=${YEAR} (${YEAR_SOURCE})"
 
 set +e
-if [ "${1:-}" = "--article-url" ]; then
+if [ "${1:-}" = "--snipd-sync" ]; then
+  shift
+  "${PYTHON_BIN}" snipd_sync.py --stage "$@"
+  status=$?
+  if [ "${status}" -eq 0 ]; then
+    "${PYTHON_BIN}" process_documents.py podcasts --year "${YEAR}"
+    status=$?
+  fi
+elif [ "${1:-}" = "--article-url" ]; then
   shift
   "${PYTHON_BIN}" archive_article.py "$@"
+  status=$?
 elif [ "${1:-}" = "--pdf-url" ]; then
   shift
   "${PYTHON_BIN}" archive_pdf.py "$@"
+  status=$?
 else
   "${PYTHON_BIN}" process_documents.py "$@"
+  status=$?
 fi
-status=$?
 set -e
 
 echo "[$(date -Iseconds)] Docflow: finished exit=${status}"

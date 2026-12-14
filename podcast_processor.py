@@ -3,6 +3,7 @@
 PodcastProcessor - unified module for full processing of Snipd podcasts.
 """
 from __future__ import annotations
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 import json
 import re
@@ -58,13 +59,14 @@ class PodcastProcessor:
             # Recompute the podcasts set after the split.
             podcasts = U.list_podcast_files(self.incoming_dir)
 
-            # 1. Clean Snipd files.
-            self._clean_snipd_files()
+            if len(podcasts) > 1 and all(path.name.startswith("snipd-") for path in podcasts):
+                with ThreadPoolExecutor(max_workers=6) as pool:
+                    list(pool.map(self._prepare_export, podcasts))
+            else:
+                self._clean_snipd_files()
+                podcasts = U.list_podcast_files(self.incoming_dir)
+                self._enrich_podcast_metadata(podcasts)
 
-            # 1b. Add canonical docflow metadata after cleaning.
-            podcasts = U.list_podcast_files(self.incoming_dir)
-            self._enrich_podcast_metadata(podcasts)
-            
             # 2. Convert Markdown to HTML.
             self._convert_markdown_to_html()
             
@@ -131,9 +133,14 @@ class PodcastProcessor:
             except Exception as e:
                 print(f"❌ Error splitting {md_file}: {e}")
     
-    def _clean_snipd_files(self):
+    def _prepare_export(self, path: Path) -> None:
+        self._clean_snipd_files([path])
+        self._enrich_podcast_metadata([path])
+
+    def _clean_snipd_files(self, md_files=None):
         """Clean Markdown files exported from Snipd."""
-        md_files = list(self.incoming_dir.rglob("*.md"))
+        if md_files is None:
+            md_files = list(self.incoming_dir.rglob("*.md"))
         
         # Filter only podcast files.
         podcast_files = [f for f in md_files if U.is_podcast_file(f)]
@@ -147,8 +154,15 @@ class PodcastProcessor:
         for md_file in podcast_files:
             try:
                 original_text = md_file.read_text(encoding="utf-8", errors="ignore")
-                text = original_text
-                
+                # Horizontal-rule cleanup must not remove YAML delimiters.
+                front = re.match(
+                    r"\A---[ \t]*\r?\n.*?^---[ \t]*(?:\r?\n|$)",
+                    original_text,
+                    re.MULTILINE | re.DOTALL,
+                )
+                front_end = front.end() if front else 0
+                text = original_text[front_end:]
+
                 # Replace HTML line breaks <br/> and <br/>> for quoted text.
                 text = re.sub(r"<br\s*/?>\s*>\s*", "\n> ", text)  # <br/>> -> new line with "> "
                 text = re.sub(r"<br\s*/?>", "\n", text)           # <br/> -> simple new line
@@ -164,7 +178,7 @@ class PodcastProcessor:
                 final_text = "".join(cleaned_lines)
                 final_text = self._sentence_case_snip_titles(final_text)
                 final_text = self._add_snip_index(final_text)
-                final_text = self._ensure_podcast_front_matter(final_text)
+                final_text = self._ensure_podcast_front_matter(original_text[:front_end] + final_text)
 
                 if final_text != original_text:
                     md_file.write_text(final_text, encoding="utf-8")
