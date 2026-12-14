@@ -1,12 +1,20 @@
-# docflow (Local Intranet)
+# Docflow
 
-docflow automates your personal document pipeline (web URLs, podcasts, Markdown notes, PDFs, images, and tweets) and serves everything locally from `BASE_DIR`.
+Docflow collects articles, X threads, podcast clips, Markdown notes, PDFs and
+images in a local library. Search the intranet, save items to **Reading**,
+highlight passages and pick up where you left off.
 
-Podcast snips are synchronized by Snipd Official for Obsidian and imported daily into Docflow.
+![Docflow processes incoming documents for the local intranet. Snipd Official syncs clips to Obsidian, and the daily job archives them in Podcasts by publication date.](docs/images/docflow-architecture.webp)
 
-## Architecture overview
+### How podcast clips reach Browse
 
-![docflow architecture](docs/images/docflow-architecture.webp)
+Save a clip in Snipd. While the vault is open, Snipd Official syncs one note
+per episode to `Snipd/` in Obsidian. At **23:45 Madrid time**, Docflow checks
+for clips saved today or yesterday and updates the complete episode in
+**Browse → Podcasts**. If you finish an episode the next day and save another
+clip, the same entry gains the new clip and keeps its publication date.
+
+[Set up the daily import or preview pending episodes](#daily-snipd-import)
 
 ## Current functionality
 
