@@ -77,8 +77,8 @@ def test_pending_retry_reserves_sources_and_excludes_unrelated_same_day(corpus):
 
 def test_weekly_articles_stay_in_posts_with_a_link_in_consolidated(corpus):
     base, folder = corpus
-    state = _state(base, [_candidate("1"), _candidate("2")])
-    _tweet(folder, "regular", "1")
+    state = _state(base, [dict(_candidate("2"), rank=2), dict(_candidate("1"), rank=1)])
+    _tweet(folder, "regular", "1", body="Regular tweet body")
     posts = base / "Posts/Posts 2026"
     posts.mkdir(parents=True)
     article, html = _tweet(posts, "article", "2", body="Full article remains here", extra_front_matter="tweet_content_type: article\n")
@@ -88,6 +88,9 @@ def test_weekly_articles_stay_in_posts_with_a_link_in_consolidated(corpus):
     assert "Leer artículo en Posts" in output
     assert "/posts/raw/Posts%202026/" in output
     assert "Full article remains here" not in output
+    assert output.index("Regular tweet body") < output.index("Leer artículo en Posts")
+    markdown = (folder / "Tweets semana 2026-W40.md").read_text()
+    assert markdown.index("Regular tweet body") < markdown.index("Leer artículo en Posts")
     assert article.exists() and html.exists()
     assert article.stat().st_mtime == article_mtime
 

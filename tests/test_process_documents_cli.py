@@ -45,7 +45,9 @@ def run_main(monkeypatch, tmp_path, args):
         def register_all_files(self):
             calls.append("register")
 
-        def process_targets(self, targets, *, log_empty_tweets=True):
+        def process_targets(self, targets, *, log_empty_tweets=True, retry_only=False):
+            if retry_only:
+                calls.append("retry-only")
             for target in targets:
                 handler_name = TARGET_HANDLERS[target]
                 handler = getattr(self, handler_name)
@@ -80,6 +82,19 @@ def test_no_args_shows_help_and_exits(monkeypatch, tmp_path, capsys):
 def test_selective_processing(monkeypatch, tmp_path):
     calls = run_main(monkeypatch, tmp_path, ["urls", "tweets", "pdfs", "md"])
     assert calls == ["urls", "tweets", "pdfs", "md", "register"]
+
+
+def test_retry_only_dispatches_to_the_tweet_pipeline(monkeypatch, tmp_path):
+    calls = run_main(monkeypatch, tmp_path, ["tweets", "--retry-only"])
+    assert calls == ["retry-only", "tweets", "register"]
+
+
+def test_retry_only_rejects_other_targets(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["process_documents.py", "tweets", "urls", "--retry-only"])
+    with pytest.raises(SystemExit) as exc:
+        process_documents.parse_args()
+    assert exc.value.code == 2
+    assert "--retry-only requires the tweets target on its own" in capsys.readouterr().err
 
 
 def test_all_processing(monkeypatch, tmp_path):

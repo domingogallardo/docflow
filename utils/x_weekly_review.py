@@ -29,7 +29,6 @@ from playwright.sync_api import sync_playwright
 import config as cfg
 from utils.x_likes_fetcher import (
     LOGIN_WALL_HINTS,
-    STEALTH_SNIPPET,
     TimelineTweet,
     _dismiss_cookie_prompt,
     collect_timeline_items_from_page,
@@ -37,6 +36,8 @@ from utils.x_likes_fetcher import (
 from utils.tweet_to_markdown import (
     TWEET_DETAIL_WAIT_MS,
     _attach_tweet_detail_listener,
+    _embedded_thread_detail,
+    _exact_tweet_selector,
     _iter_tweet_results,
     _last_self_thread_status_id,
     _wait_for_tweet_detail,
@@ -342,9 +343,8 @@ def collect_week(
                 context = None
                 page = None
                 try:
-                    browser = playwright.chromium.launch(headless=True)
+                    browser = playwright.chromium.launch(headless=False)
                     context = browser.new_context(storage_state=str(state))
-                    context.add_init_script(STEALTH_SNIPPET)
                     page = context.new_page()
                     success, _, items, _, _ = collect_timeline_items_from_page(
                         page,
@@ -593,9 +593,8 @@ class _LikeSession:
 
     def new_page(self):
         if self.context is None:
-            self.browser = self.playwright.chromium.launch(headless=True)
-            self.context = self.browser.new_context(storage_state=str(self.state))
-            self.context.add_init_script(STEALTH_SNIPPET)
+            self.browser = self.playwright.chromium.launch(headless=False)
+            self.context = self.browser.new_context(storage_state=str(self.state), locale="en-US")
         return self.context.new_page()
 
     def close(self) -> None:
@@ -642,13 +641,15 @@ def _perform_like_attempt(session: _LikeSession, candidate: dict) -> str:
     try:
         detail = _attach_tweet_detail_listener(page)
         target_url = candidate.get("like_target_url") or candidate["url"]
-        page.goto(target_url, wait_until="domcontentloaded", timeout=60000)
+        document = page.goto(target_url, wait_until="domcontentloaded", timeout=60000)
         _check_like_page(page, http_errors)
         _dismiss_cookie_prompt(page)
         tweet_id = str(candidate.get("like_target_id") or candidate["id"])
         if not candidate.get("like_target_id"):
             phase = "thread_resolution"
             payload = detail.get("payload")
+            if payload is None and document is not None:
+                payload = _embedded_thread_detail(document.text(), str(candidate["id"]))
             if payload is None:
                 payload = _wait_for_tweet_detail(page, TWEET_DETAIL_WAIT_MS)
             if not any(
@@ -666,18 +667,24 @@ def _perform_like_attempt(session: _LikeSession, candidate: dict) -> str:
             candidate["like_target_url"] = target_url
         phase = "exact_tweet"
         # Never fall back to another article (a reply or recommendation).
-        article = page.locator(f"article:has(a[href$='/status/{tweet_id}'] time)").first
-        article.wait_for(state="visible", timeout=30000)
+        article = page.locator(_exact_tweet_selector(tweet_id))
+        article.first.wait_for(state="visible", timeout=30000)
+        if article.count() != 1:
+            raise LikeAttemptError("transient", "Multiple articles match the exact post permalink")
         _check_like_page(page, http_errors)
-        unlike = article.locator("[data-testid='unlike']")
+        unlike = article.locator(
+            "[data-testid='unlike'], button[aria-pressed='true'][aria-label$='Liked']"
+        )
         if unlike.count() and unlike.first.is_visible():
             return "already_liked"
         phase = "click"
-        like = article.locator("[data-testid='like']")
-        like.first.wait_for(state="visible", timeout=15000)
+        like = article.locator(
+            "[data-testid='like'], button[aria-pressed='false'][aria-label$='Like']"
+        )
+        like.wait_for(state="visible", timeout=15000)
         # Persisted by the caller even if click or its confirmation times out.
         candidate["like_click_uncertain"] = True
-        like.first.click()
+        like.click()
         phase = "confirmation"
         unlike.first.wait_for(state="visible", timeout=20000)
         _check_like_page(page, http_errors)

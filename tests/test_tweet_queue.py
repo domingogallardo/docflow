@@ -9,6 +9,7 @@ import pytest
 
 from pipeline_manager import DocumentProcessor
 from utils import front_matter_block, split_front_matter
+from utils.tweet_to_markdown import XAuthenticationError
 from utils.x_likes_fetcher import LikeTweet
 
 
@@ -76,6 +77,29 @@ def mock_replies(monkeypatch, urls, stop_found=True):
         return list(items), stop_found, len(items)
 
     monkeypatch.setattr("pipeline_manager.fetch_reply_items_with_state", fake_fetch)
+
+
+def test_retry_only_stops_at_authentication_wall_and_keeps_unattempted_urls(tmp_path):
+    processor, incoming = prepare_processor(tmp_path)
+    urls = [f"https://x.com/user/status/{number}" for number in (3, 1, 2)]
+    processor.tweets_failed.write_text("\n".join(urls) + "\n")
+    first = ("---\nsource: tweet\ntweet_id: 3\n---\n\n# First tweet\n", "first.md")
+
+    with (
+        patch.object(processor, "_fetch_like_items") as fetch_timeline,
+        patch(
+            "pipeline_manager.fetch_tweet_thread_markdown",
+            side_effect=[first, XAuthenticationError("X presented a CAPTCHA.")],
+        ) as download,
+        pytest.raises(XAuthenticationError, match="CAPTCHA"),
+    ):
+        processor.process_tweet_urls(retry_only=True)
+
+    assert [call.args[0] for call in download.call_args_list] == urls[:2]
+    fetch_timeline.assert_not_called()
+    assert processor.tweets_failed.read_text().splitlines() == urls[1:]
+    assert processor.tweets_processed.read_text().splitlines() == urls[:1]
+    assert list(incoming.glob("*.md")) == [incoming / "first.md"]
 
 
 def test_process_tweet_urls_creates_files_from_likes(tmp_path, monkeypatch):

@@ -185,6 +185,10 @@ This file stores stable, reusable operational notes for future agent runs.
 - Exact target status links are mandatory; never fall back to the first article. Missing thread data must not silently resolve to the anchor. Unconfirmed clicks remain uncertain and are checked for an existing Like on the next page before any click.
 - Failure diagnostics (phase, category, relevant HTTP paths/statuses and screenshots) stay under the weekly technical state directory. Never record cookies, request headers or URL query strings. Preserve the selected IDs and all confirmed checkpoints when recovering.
 - For editorial review, page through `review-pool STATE --offset N --limit 80` once. It prints the saved sample with usable IDs and truncation flags without writing state. Supervise collection and application in long tool waits and return only phase results or blockers to the model.
+- On 2026-12-14, the bundled Chromium received HTTP 403 in headless mode with or without the saved session. The same browser received HTTP 200 in headed mode. Weekly collection and liking now use a visible Chromium window from the logged-in macOS desktop.
+- The ingestion downloader reproduced the same HTTP 403 and uses visible Chromium for authenticated captures. Tweet detail can be streamed in the document instead of a separate response. Use its explicit same-author reply links and fall back to the status ID timestamp when the DOM omits the date.
+- To resume saved liked-tweet failures in queue order, run `bash bin/docflow.sh tweets --retry-only` from the desktop session. It shares the ingestion lock and stops on authentication errors, leaving unfinished URLs queued.
+- The visible timeline may omit HTML timestamps. Date-bounded collection can recover post times from Snowflake IDs. The post detail may carry the thread in streamed HTML rather than in a separate TweetDetail response; verify the exact permalink and the Like button's confirmed state in either layout.
 
 ## Snipd episode replacement (2026-11-04)
 

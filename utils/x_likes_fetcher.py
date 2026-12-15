@@ -5,13 +5,15 @@ from __future__ import annotations
 import re
 import unicodedata
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Sequence, Set, Tuple
 from urllib.parse import urljoin, urlparse
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
+
+from utils.tweet_to_markdown import _status_id_datetime
 
 DEFAULT_LIKES_URL = "https://x.com/domingogallardo/likes"
 DEFAULT_MAX_TWEETS = 100
@@ -663,6 +665,11 @@ def collect_timeline_items_from_page(
             include_reposts=include_reposts,
         ):
             item_datetime = _parse_timeline_datetime(item.time_datetime)
+            if (since_utc or until_utc) and item_datetime is None:
+                item_datetime = _status_id_datetime(item.url)
+                if item_datetime is None:
+                    continue
+                item = replace(item, time_datetime=item_datetime.isoformat())
             if since_utc and item_datetime and item_datetime < since_utc:
                 batch_has_older_item = True
                 if seen_at_or_after_since or batch_has_newer_item:

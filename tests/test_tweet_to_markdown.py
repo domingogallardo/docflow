@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
 """Tests para utilidades de tweet_to_markdown."""
+import json
+from contextlib import nullcontext
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from utils import tweet_to_markdown as downloader
 from utils.tweet_to_markdown import (
     rebuild_urls_from_lines,
     normalize_inline_mention_breaks,
@@ -1992,3 +2001,120 @@ def test_detect_access_issue_flags_unavailable_text():
         _detect_access_issue(page)
         == "Tweet unavailable (deleted, protected, or restricted)."
     )
+
+
+@pytest.mark.parametrize(("authenticated", "requested", "expected"), [
+    (True, None, False),
+    (True, True, True),
+    (False, None, True),
+])
+def test_downloader_browser_mode_and_denied_navigation(
+    tmp_path, monkeypatch, authenticated, requested, expected,
+):
+    state = tmp_path / "session.json"
+    state.touch()
+    playwright = Mock()
+    browser = playwright.chromium.launch.return_value
+    page = browser.new_context.return_value.new_page.return_value
+    page.goto.return_value.status = 403
+    monkeypatch.setattr(downloader, "sync_playwright", lambda: nullcontext(playwright))
+
+    with pytest.raises(downloader.XAuthenticationError, match="HTTP 403"):
+        downloader.fetch_tweet_thread_markdown(
+            "https://x.com/author/status/123",
+            storage_state=state if authenticated else None,
+            headless=requested,
+        )
+
+    playwright.chromium.launch.assert_called_once_with(headless=expected)
+    if authenticated:
+        assert browser.new_context.call_args.kwargs["storage_state"] == str(state)
+
+
+def test_downloader_stops_when_saved_session_cannot_be_read(tmp_path, monkeypatch):
+    state = tmp_path / "session.json"
+    state.touch()
+    playwright = Mock()
+    browser = playwright.chromium.launch.return_value
+    browser.new_context.side_effect = ValueError("Invalid JSON")
+    monkeypatch.setattr(downloader, "sync_playwright", lambda: nullcontext(playwright))
+
+    with pytest.raises(downloader.XAuthenticationError, match="session could not be read"):
+        downloader.fetch_tweet_thread_markdown(
+            "https://x.com/author/status/123", storage_state=state,
+        )
+
+
+def test_tweet_time_falls_back_to_status_id_when_time_element_is_missing():
+    article = Mock()
+    article.locator.return_value.first.count.return_value = 0
+    assert downloader._extract_time_details(
+        article, "https://x.com/author/status/2132195879268618736",
+    ) == (None, "2026-12-13T19:28:06.558000+00:00")
+
+
+def test_downloader_loads_ordered_ancestors_from_streamed_thread_detail():
+    def tweet(tweet_id, parent=None):
+        result = {
+            "__typename": "Tweet",
+            "rest_id": tweet_id,
+            "core": {"user_results": {"result": {"core": {"screen_name": "author"}}}},
+        }
+        if parent:
+            result["reply_to_results"] = {"rest_id": parent}
+        return result
+
+    payload = {"data": {"threaded_conversation_with_injections_v2": {
+        "some_module": [tweet("3", "2"), tweet("7"), tweet("1"), tweet("2", "1"), tweet("3")],
+    }}}
+    encoded = json.dumps(json.dumps(payload))
+    document = SimpleNamespace(text=lambda: f"<script>stream.push({encoded})</script>")
+    page = Mock()
+
+    detail = downloader._read_tweet_detail(
+        page, {"payload": None}, document, "https://x.com/author/status/3",
+    )
+
+    assert downloader._same_author_ancestor_ids(detail, "3", "@AUTHOR") == ["1", "2", "3"]
+    page.expect_response.assert_not_called()
+
+
+def test_exact_tweet_permalink_accepts_visible_date_without_time_tag():
+    playwright_api = pytest.importorskip("playwright.sync_api")
+    with playwright_api.sync_playwright() as playwright:
+        if not Path(playwright.chromium.executable_path).exists():
+            pytest.skip("Playwright Chromium is not installed")
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.set_content("""<main>
+          <article id="quoted"><a href="/author/status/123">Link to quoted post</a></article>
+          <article id="target"><a href="/author/status/123">8:00 PM · Dec 9, 2026</a></article>
+          <article id="other"><a href="/author/status/1234"><time>12h</time></a></article>
+        </main>""")
+        article = downloader._locate_tweet_article(page, "https://x.com/author/status/123")
+        assert article.get_attribute("id") == "target"
+        browser.close()
+
+
+@pytest.mark.parametrize("panel", [
+    "00:00\n\n·\n4.4M\nViews\n1.3K\n26K\nRelevant\nView quotes\nReplying to @user\n\nReply",
+    "2,183\nViews\n8\n1\nPost your reply\nReply",
+])
+def test_reply_panel_before_media_preserves_body_numbers_and_links(panel):
+    body = "Survey of 490,000 people\n2026"
+    media = "![image](https://example.org/photo.jpg)"
+    result = strip_tweet_stats(f"{body}\n{panel}\n\n{media}")
+    assert result == f"{body}\n\n{media}"
+    assert downloader.strip_reply_metrics("42\nViews\n7") == "42\nViews\n7"
+
+
+def test_x_carousel_preserves_order_and_leaves_other_photos_separate():
+    from bs4 import BeautifulSoup
+    from utils.build_daily_tweet_consolidated import _markdown_to_html_fragment
+
+    photos = [f"https://pbs.twimg.com/media/photo{i}?format=png" for i in range(16)]
+    lines = _media_markdown_lines(photos, photos)
+    gallery = BeautifulSoup(_markdown_to_html_fragment("\n".join(lines)), "html.parser")
+    assert [img["src"] for img in gallery.select(".tweet-carousel img")] == photos
+    assert [a["href"] for a in gallery.select(".tweet-carousel a")] == photos
+    assert len(_media_markdown_lines(photos, photos[:2])) == 16

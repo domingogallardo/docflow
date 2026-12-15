@@ -23,7 +23,7 @@ from web_clipper_wrapper import (
     download_url_to_markdown,
     read_urls_from_file,
 )
-from utils.tweet_to_markdown import fetch_tweet_thread_markdown
+from utils.tweet_to_markdown import XAuthenticationError, fetch_tweet_thread_markdown
 from utils.x_likes_fetcher import (
     LikeTweet,
     fetch_like_items_with_state,
@@ -93,7 +93,7 @@ class DocumentProcessor:
         self._remember(paths)
         return paths
 
-    def process_tweet_urls(self) -> List[Path]:
+    def process_tweet_urls(self, *, retry_only: bool = False) -> List[Path]:
         """Fetch recent likes/posts from X and generate Markdown in Incoming/."""
         generated = self._process_tweet_source(
             capture_source="liked",
@@ -101,9 +101,9 @@ class DocumentProcessor:
             processed_path=self.tweets_processed,
             failed_path=self.tweets_failed,
             max_setting_name="TWEET_LIKES_MAX",
-            fetch_items=self._fetch_like_items,
+            fetch_items=None if retry_only else self._fetch_like_items,
         )
-        if cfg.TWEET_POSTS_URL:
+        if cfg.TWEET_POSTS_URL and not retry_only:
             generated = self._merge_paths(
                 generated,
                 self._process_tweet_source(
@@ -139,7 +139,7 @@ class DocumentProcessor:
         processed_path: Path,
         failed_path: Path,
         max_setting_name: str,
-        fetch_items: Callable[..., Tuple[List[LikeTweet], bool, int]],
+        fetch_items: Callable[..., Tuple[List[LikeTweet], bool, int]] | None,
         default_posted_kind: str | None = None,
         skip_processed_paths: Sequence[Path] = (),
     ) -> List[Path]:
@@ -157,12 +157,13 @@ class DocumentProcessor:
         total_articles = 0
         last_processed = self._last_processed_tweet_url(processed_path=processed_path)
 
-        try:
-            items, stop_found, total_articles = fetch_items(last_processed=last_processed)
-        except Exception as exc:
-            print(f"🐦 Could not read X {timeline_label}: {exc}")
-            items = []
-            fetch_error = True
+        items = []
+        if fetch_items is not None:
+            try:
+                items, stop_found, total_articles = fetch_items(last_processed=last_processed)
+            except Exception as exc:
+                print(f"🐦 Could not read X {timeline_label}: {exc}")
+                fetch_error = True
 
         if items and last_processed and not stop_found:
             anchor_url = self._first_processed_like_url(items, processed_set)
@@ -205,8 +206,9 @@ class DocumentProcessor:
             LikeTweet(url=url, posted_kind=default_posted_kind) for url in retry_urls
         ]
         weekly_tweets = weekly_tweet_weeks(self.base_dir) if capture_source == "liked" else {}
+        auth_error = None
 
-        for item in queue:
+        for index, item in enumerate(queue):
             posted_kind = item.posted_kind or default_posted_kind
             try:
                 markdown, filename = fetch_tweet_thread_markdown(
@@ -220,6 +222,12 @@ class DocumentProcessor:
                     posted_kind=posted_kind,
                     reply_parent_url=item.reply_to_url,
                 )
+            except XAuthenticationError as exc:
+                print(f"❌ Error processing {item.url}: {exc}")
+                for pending in queue[index:]:
+                    pending_failed.setdefault(pending.url, None)
+                auth_error = exc
+                break
             except Exception as exc:
                 print(f"❌ Error processing {item.url}: {exc}")
                 pending_failed.setdefault(item.url, None)
@@ -263,6 +271,8 @@ class DocumentProcessor:
             )
         self._write_failed_urls(list(pending_failed.keys()), failed_path=failed_path)
 
+        if auth_error is not None:
+            raise auth_error
         return generated
 
     def _unique_destination(self, target: Path) -> Path:
@@ -827,23 +837,30 @@ class DocumentProcessor:
 
         return generated
     
-    def process_tweets_pipeline(self, *, log_empty_conversion: bool = True) -> List[Path]:
+    def process_tweets_pipeline(
+        self, *, log_empty_conversion: bool = True, retry_only: bool = False,
+    ) -> List[Path]:
         """Process the tweet queue and move results to the appropriate yearly folder."""
-        generated = self.process_tweet_urls()
+        generated = self.process_tweet_urls(retry_only=True) if retry_only else self.process_tweet_urls()
         tweet_markdown = self._merge_paths(self._list_tweet_markdown(), generated)
         moved = self._process_tweet_markdown_subset(tweet_markdown, log_empty=log_empty_conversion)
         from utils.weekly_tweet_consolidation import consolidate_latest_week
         consolidate_latest_week(self.base_dir)
         return moved
 
-    def process_targets(self, targets: Iterable[str], *, log_empty_tweets: bool = True) -> bool:
+    def process_targets(
+        self, targets: Iterable[str], *, log_empty_tweets: bool = True, retry_only: bool = False,
+    ) -> bool:
         """Run a subset of the pipeline for the given targets."""
         try:
             for target in targets:
                 handler_name = TARGET_HANDLERS[target]
                 handler = getattr(self, handler_name)
                 if target == "tweets":
-                    handler(log_empty_conversion=log_empty_tweets)
+                    if retry_only:
+                        handler(log_empty_conversion=log_empty_tweets, retry_only=True)
+                    else:
+                        handler(log_empty_conversion=log_empty_tweets)
                 else:
                     handler()
             self.register_all_files()

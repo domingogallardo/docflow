@@ -468,6 +468,9 @@ The private corpus is read from `BASE_DIR/state/x_weekly/corpus.json`. It must
 contain exactly 50 objects with `handle` and an integer `weight` from 1 to 100;
 the file stays outside the repository.
 
+`collect` and `apply` open a visible Chromium window using the session from
+`TWEET_LIKES_STATE`. Run them from a logged-in macOS desktop session.
+
 `review-pool` reads a completed checkpoint and prints only sampled candidates
 grouped by author. Each row includes the tweet ID for the selection JSON, an
 asterisk when the text is truncated, and the captured text. Advance `--offset`
@@ -513,12 +516,19 @@ membership or whether an already downloaded file can be consolidated. Missing
 selected captures are added to the normal tweet retry queue, including when the
 tweet never appeared in recent Likes. Batches resume on subsequent pipeline runs. Once all 50
 selected IDs are represented, the existing consolidation renderer produces
-`Tweets semana <WEEK>.md` and `.html`. A shared downloaded thread appears once;
+`Tweets semana <WEEK>.md` and `.html` in the saved editorial order. A shared
+downloaded thread appears once;
 X articles stay in Posts and are linked from the weekly document. These source
 files are excluded from daily consolidation. Other tweets keep the daily flow.
 New X articles and external articles from selected tweets or their captured
 threads receive 🐦 in the display title when archived in Posts. The prefix
 keeps the existing publication date and is stored separately from the filename.
+
+To retry the saved liked-tweet queue without scanning X timelines, run
+`bash bin/docflow.sh tweets --retry-only`. This uses the shared ingestion lock and
+runs the weekly consolidation after archiving the recovered tweets. Authenticated
+tweet downloads use a visible Chromium window. A login wall, CAPTCHA or rejected
+session stops the run and leaves the remaining URLs queued.
 
 To inspect or explicitly consolidate a saved weekly selection:
 

@@ -185,6 +185,26 @@ def test_parse_timeline_datetime_normalizes_to_utc():
     assert xl._parse_timeline_datetime("not-a-date") is None
 
 
+def test_date_window_uses_post_ids_when_timeline_has_no_dates(monkeypatch):
+    hours = (19, 18, 17)
+    epoch = datetime(2010, 11, 4, 1, 42, 54, 657000, tzinfo=timezone.utc)
+    dates = [datetime(2026, 12, 14, hour, tzinfo=timezone.utc) for hour in hours]
+    ids = [round((date - epoch).total_seconds() * 1000) << 22 for date in dates]
+    page = FakePage([FakeArticle([f"/domingo/status/{id}"]) for id in ids])
+    page.goto = lambda *_args, **_kwargs: None
+    monkeypatch.setattr(xl, "_dismiss_cookie_prompt", lambda _page: None)
+    monkeypatch.setattr(xl, "_wait_for_timeline_articles", lambda *_args, **_kwargs: True)
+
+    success, _, items, _, _ = xl.collect_timeline_items_from_page(
+        page, "https://x.com/domingo", since_datetime=dates[1], until_datetime=dates[0],
+    )
+
+    assert success
+    assert [(item.url, item.time_datetime) for item in items] == [
+        (f"https://x.com/domingo/status/{ids[1]}", dates[1].isoformat())
+    ]
+
+
 def test_extract_timeline_items_prefers_semantic_text_and_flags_truncation():
     article = FakeArticle(
         ["/domingo/status/1"],

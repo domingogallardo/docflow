@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import html
+import json
 import re
-from datetime import datetime, timezone
+from contextlib import suppress
+from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse, parse_qsl, urlencode, urljoin, urlunparse
@@ -295,7 +298,7 @@ WAIT_MS = 1000
 TWEET_DETAIL_WAIT_MS = 5000
 MAX_CONVERSATION_PARENTS = 20
 SHOW_MORE_WAIT_MS = 600
-LOGIN_URL_HINTS = ("/login", "/i/flow/login", "/i/flow/signup")
+LOGIN_URL_HINTS = ("/login", "/i/flow/login", "/i/flow/signup", "/account/access")
 LOGIN_SELECTORS = (
     "input[name='text']",
     "input[type='password']",
@@ -1036,9 +1039,27 @@ def _detect_access_issue(page) -> str | None:
 
 
 def _raise_if_access_issue(page) -> None:
+    if _has_any_selector(page, ("iframe[src*='captcha']",)):
+        raise XAuthenticationError("X presented a CAPTCHA.")
     issue = _detect_access_issue(page)
+    if issue and "login wall" in issue:
+        raise XAuthenticationError(issue)
     if issue:
         raise RuntimeError(issue)
+
+
+class XAuthenticationError(RuntimeError):
+    """X rejected the session or requires interactive authentication."""
+
+
+def _navigate_to_tweet(page, url: str):
+    response = page.goto(url, wait_until="domcontentloaded", timeout=60000)
+    if response is not None and response.status in (401, 403):
+        raise XAuthenticationError(f"X rejected access (HTTP {response.status}).")
+    if response is not None and response.status >= 400:
+        raise RuntimeError(f"X returned HTTP {response.status} for the tweet.")
+    _raise_if_access_issue(page)
+    return response
 
 
 def _expand_show_more(article, page, *, wait_ms: int = SHOW_MORE_WAIT_MS) -> None:
@@ -1147,6 +1168,18 @@ def _evaluate_article_text(page, tweet_id: str) -> str | None:
         return None
 
 
+def _status_id_datetime(url: str) -> datetime | None:
+    """Decode a post's Snowflake timestamp when the page omits its date."""
+    status_id = urlparse(url).path.rsplit("/", 1)[-1]
+    if not status_id.isascii() or not status_id.isdecimal() or len(status_id) > 19:
+        return None
+    snowflake = int(status_id)
+    if not (1 << 22 <= snowflake < 1 << 63):
+        return None
+    epoch = datetime(2010, 11, 4, 1, 42, 54, 657000, tzinfo=timezone.utc)
+    return epoch + timedelta(milliseconds=snowflake >> 22)
+
+
 def _parse_iso_datetime(value: str | None) -> datetime | None:
     if not value:
         return None
@@ -1198,16 +1231,22 @@ def _extract_author_details(article) -> tuple[str | None, str | None]:
     return author_name, author_handle
 
 
-def _extract_time_details(article) -> tuple[str | None, str | None]:
-    time_el = article.locator("time").first
-    if time_el.count() == 0:
-        return None, None
-    try:
-        time_text = time_el.inner_text().strip()
-    except Exception:
-        time_text = ""
-    time_datetime = time_el.get_attribute("datetime")
-    return (time_text or None), time_datetime
+def _extract_time_details(
+    article, tweet_url: str | None = None,
+) -> tuple[str | None, str | None]:
+    tweet_id = _status_id_from_url(tweet_url)
+    selector = f"a[href$='/status/{tweet_id}'] time" if tweet_id else "time"
+    time_el = article.locator(selector).first
+    time_text = time_datetime = None
+    if time_el.count():
+        with suppress(Exception):
+            time_text = time_el.inner_text().strip() or None
+        time_datetime = time_el.get_attribute("datetime")
+    if not time_datetime and tweet_url:
+        timestamp = _status_id_datetime(tweet_url)
+        if timestamp:
+            time_datetime = timestamp.isoformat()
+    return time_text, time_datetime
 
 
 def _resolve_thread_context(
@@ -1542,9 +1581,23 @@ def _collapse_blank_lines(lines: List[str]) -> List[str]:
     return collapsed
 
 
+# X renders the reply composer inside the post, ahead of archived media.
+REPLY_METRICS_RE = re.compile(
+    r"^(?:00:00\n\n)?(?:·\n)?[\d.,]+[KMB]?\nViews\n"
+    r"(?:(?:[\d.,]+[KMB]?|Relevant|View quotes|You can reply to this post)?\n)*"
+    r"(?:Replying to @[^\n]+|Post your reply)\n+Reply$",
+    re.MULTILINE,
+)
+
+
+def strip_reply_metrics(text: str) -> str:
+    """Remove complete X metric panels, preserving numbers in the post."""
+    return REPLY_METRICS_RE.sub("", text)
+
+
 def strip_tweet_stats(text: str) -> str:
     """Remove trailing blocks with metrics (views, likes, time, etc.)."""
-    lines = [line.strip() for line in text.splitlines()]
+    lines = [line.strip() for line in strip_reply_metrics(text).splitlines()]
     lines = _collapse_blank_lines(lines)
 
     while lines and not lines[-1]:
@@ -1828,24 +1881,7 @@ def _last_self_thread_status_id(
     """Follow same-author reply links and return the last status in the chain."""
     if not payload or not author_handle:
         return status_id
-    expected_handle = author_handle.lstrip("@").casefold()
-    parent_by_id: dict[str, str | None] = {}
-    for result in _iter_tweet_results(payload):
-        user = result.get("core", {}).get("user_results", {}).get("result", {})
-        user_core = (user.get("core") or {}) if isinstance(user, dict) else {}
-        user_legacy = (user.get("legacy") or {}) if isinstance(user, dict) else {}
-        screen_name = user_core.get("screen_name") or user_legacy.get("screen_name")
-        if not screen_name or str(screen_name).casefold() != expected_handle:
-            continue
-        rest_id = str(result.get("rest_id") or "")
-        if not rest_id:
-            continue
-        legacy = result.get("legacy") or {}
-        parent_id = legacy.get("in_reply_to_status_id_str") or legacy.get(
-            "in_reply_to_status_id"
-        )
-        parent_by_id[rest_id] = str(parent_id) if parent_id else None
-
+    parent_by_id = _same_author_reply_links(payload, author_handle)
     if status_id not in parent_by_id:
         return status_id
     current = status_id
@@ -1860,6 +1896,44 @@ def _last_self_thread_status_id(
             return current
         current = max(children, key=lambda value: int(value) if value.isdigit() else 0)
         seen.add(current)
+
+
+def _same_author_reply_links(payload: object, author_handle: str) -> dict[str, str | None]:
+    expected_handle = author_handle.lstrip("@").casefold()
+    parent_by_id: dict[str, str | None] = {}
+    for result in _iter_tweet_results(payload):
+        user = result.get("core", {}).get("user_results", {}).get("result", {})
+        user_core = (user.get("core") or {}) if isinstance(user, dict) else {}
+        user_legacy = (user.get("legacy") or {}) if isinstance(user, dict) else {}
+        screen_name = user_core.get("screen_name") or user_legacy.get("screen_name")
+        if not screen_name or str(screen_name).casefold() != expected_handle:
+            continue
+        rest_id = str(result.get("rest_id") or "")
+        if not rest_id:
+            continue
+        legacy = result.get("legacy") or {}
+        parent_id = (
+            legacy.get("in_reply_to_status_id_str")
+            or legacy.get("in_reply_to_status_id")
+            or (result.get("reply_to_results") or {}).get("rest_id")
+        )
+        if parent_id or rest_id not in parent_by_id:
+            parent_by_id[rest_id] = str(parent_id) if parent_id else None
+    return parent_by_id
+
+
+def _same_author_ancestor_ids(
+    payload: object, status_id: str | None, author_handle: str | None,
+) -> list[str]:
+    if not status_id or not author_handle:
+        return []
+    parents = _same_author_reply_links(payload, author_handle)
+    chain = [status_id]
+    parent = parents.get(status_id)
+    while parent in parents and parent not in chain:
+        chain.append(parent)
+        parent = parents[parent]
+    return list(reversed(chain)) if len(chain) > 1 else []
 
 
 def _reply_parent_url_from_payload(payload: object | None, tweet_url: str) -> str | None:
@@ -1918,6 +1992,35 @@ def _extract_quoted_tweet_url(article, tweet_url: str) -> str | None:
 def _has_quote_marker(text: str) -> bool:
     return any(line.strip().lower() in QUOTE_MARKERS for line in text.splitlines()) or bool(
         INLINE_QUOTED_TWEET_RE.search(text)
+    )
+
+
+def _embedded_thread_detail(html: str, tweet_id: str) -> dict | None:
+    """Read the serialized conversation in X's streamed document as JSON."""
+    from bs4 import BeautifulSoup
+
+    for script in BeautifulSoup(html, "html.parser").find_all("script"):
+        source = script.string or ""
+        if "threaded_conversation_with_injections_v2" not in source:
+            continue
+        for match in re.finditer(r'"(?=\{\\")(?:[^"\\]|\\.)*"', source):
+            encoded = match.group()
+            if "threaded_conversation_with_injections_v2" not in encoded:
+                continue
+            with suppress(ValueError):
+                payload = json.loads(json.loads(encoded))
+                if any(str(tweet["rest_id"]) == tweet_id for tweet in _iter_tweet_results(payload)):
+                    return payload
+    return None
+
+
+def _exact_tweet_selector(tweet_id: str, *, container: str = "main article") -> str:
+    permalink = f"a[href$='/status/{tweet_id}']"
+    edit_history = f"a[href$='/status/{tweet_id}/history']"
+    date_label = '[0-9]{1,2}:[0-9]{2} [AP]M · [A-Za-z]{3} [0-9]{1,2}, [0-9]{4}'
+    return (
+        f'{container}:has({permalink} time, {permalink}:text-matches("^{date_label}$"), '
+        f'{edit_history}):visible'
     )
 
 
@@ -2050,7 +2153,38 @@ def _strip_media_params(url: str) -> str:
     return urlunparse(parsed._replace(query=clean_query))
 
 
-def _media_markdown_lines(media_urls: List[str]) -> List[str]:
+def _carousel_markdown(urls: List[str]) -> str:
+    """Keep the original horizontal sequence and aspect ratios of X slides."""
+    links = []
+    for index, url in enumerate(urls, 1):
+        safe = html.escape(_strip_media_params(url), quote=True)
+        links.append(
+            f'<a href="{safe}" style="flex:none">'
+            f'<img src="{safe}" alt="Slide {index} of {len(urls)}" '
+            'style="height:min(72vh,720px);width:auto;max-width:none;display:block;margin:0">'
+            '</a>'
+        )
+    return (
+        '<div class="tweet-carousel" tabindex="0" role="region" aria-label="Image carousel" '
+        'style="display:flex;overflow-x:auto;max-width:100%;gap:3px">'
+        + "".join(links) + "</div>"
+    )
+
+
+def _carousel_urls(article) -> list[str]:
+    return article.evaluate("""root => {
+        const gallery = root.querySelector('[style*="--x-carousel-bleed-limit"]');
+        if (!gallery) return [];
+        return Array.from(gallery.querySelectorAll('a[href*="/photo/"] img'),
+                          image => image.src);
+    }""")
+
+
+def _media_markdown_lines(
+    media_urls: List[str], carousel: Sequence[str] = (),
+) -> List[str]:
+    if len(carousel) > 1 and list(carousel) == media_urls:
+        return [_carousel_markdown(media_urls)]
     lines: List[str] = []
     for idx, image_url in enumerate(media_urls, start=1):
         emoji = _emoji_from_twimg_url(image_url)
@@ -2286,37 +2420,28 @@ def _resolve_storage_state(storage_state: Path | None) -> Path | None:
         return None
     path = storage_state.expanduser()
     if not path.exists():
-        raise FileNotFoundError(
-            f"storage_state not found at {path}. "
+        raise XAuthenticationError(
+            "The saved X session file is missing. "
             "Run utils/create_x_state.py to generate it."
         )
     return path
 
 
 def _locate_tweet_article(page, tweet_url: str | None = None, *, timeout_ms: int = 15000):
-    # X's login wall can hide the <article>; look for alternatives.
-    tweet_id = _status_id_from_url(tweet_url) if tweet_url else None
-    target_selector = f"a[href*='/status/{tweet_id}']" if tweet_id else None
+    tweet_id = _status_id_from_url(tweet_url)
     try:
-        if target_selector:
-            page.wait_for_selector(
-                f"article {target_selector}, div[data-testid='tweet'] {target_selector}",
-                timeout=timeout_ms,
-            )
+        if tweet_id:
+            exact = page.locator(_exact_tweet_selector(
+                tweet_id, container=":is(article, div[data-testid='tweet']:not(article *))",
+            ))
+            exact.first.wait_for(state="visible", timeout=timeout_ms)
+            if exact.count() == 1:
+                return exact.first
+            raise RuntimeError("Multiple articles match the exact post permalink.")
         else:
             page.wait_for_selector("article, div[data-testid='tweet']", timeout=timeout_ms)
     except PlaywrightTimeoutError:
         return None
-    if target_selector:
-        # Prefer the tweet matching the requested status ID (threads show replies first).
-        article = page.locator("article").filter(has=page.locator(target_selector))
-        if article.count() > 0:
-            return article.first
-        tweet = page.locator("div[data-testid='tweet']").filter(
-            has=page.locator(target_selector)
-        )
-        if tweet.count() > 0:
-            return tweet.first
     article = page.locator("article")
     if article.count() > 0:
         return article.first
@@ -2555,8 +2680,9 @@ def _extract_tweet_parts(
 
     avatar_url, media_urls = _split_image_urls(image_urls_main)
     _, quoted_media_urls = _split_image_urls(image_urls_quoted)
-    main_media_lines = _media_markdown_lines(media_urls)
-    quoted_media_lines = _media_markdown_lines(quoted_media_urls)
+    carousel = _carousel_urls(article) if max(len(media_urls), len(quoted_media_urls)) > 1 else []
+    main_media_lines = _media_markdown_lines(media_urls, carousel)
+    quoted_media_lines = _media_markdown_lines(quoted_media_urls, carousel)
     if has_quote_marker and main_media_lines:
         body_text = _insert_media_before_quote(body_text, main_media_lines)
         main_media_lines = []
@@ -2644,19 +2770,29 @@ def _reply_parent_contexts_markdown_lines(parent_contexts: Sequence[ReplyParentC
 def _load_tweet_detail_page(page, tweet_url: str) -> tuple[object | None, object | None]:
     detail = _attach_tweet_detail_listener(page)
     try:
-        page.goto(tweet_url, wait_until="domcontentloaded", timeout=60000)
-    except Exception:
-        return None, None
-    _wait_with_log(page, WAIT_MS, "load the conversation tweet")
-    try:
+        document = _navigate_to_tweet(page, tweet_url)
+        _wait_with_log(page, WAIT_MS, "load the conversation tweet")
         _raise_if_access_issue(page)
+        article = _locate_tweet_article(page, tweet_url)
+        _raise_if_access_issue(page)
+    except XAuthenticationError:
+        raise
     except Exception:
         return None, detail.get("payload")
-    article = _locate_tweet_article(page, tweet_url)
-    payload = detail.get("payload")
-    if payload is None:
-        payload = _wait_for_tweet_detail(page, TWEET_DETAIL_WAIT_MS)
+    payload = _read_tweet_detail(page, detail, document, tweet_url)
     return article, payload
+
+
+def _read_tweet_detail(page, detail: dict, document, url: str) -> object | None:
+    tweet_id = _status_id_from_url(url)
+    payload = detail.get("payload")
+    if _find_tweet_result_by_rest_id(payload, tweet_id):
+        return payload
+    if document is not None and tweet_id:
+        payload = _embedded_thread_detail(document.text(), tweet_id)
+        if payload is not None:
+            return payload
+    return detail.get("payload") or _wait_for_tweet_detail(page, TWEET_DETAIL_WAIT_MS)
 
 
 def _extract_reply_parent_chain(
@@ -2925,7 +3061,7 @@ def _build_thread_markdown(
 def fetch_tweet_thread_markdown(
     url: str,
     *,
-    headless: bool = True,
+    headless: bool | None = None,
     storage_state: Path | None = None,
     context_author_handle: str | None = None,
     context_time_text: str | None = None,
@@ -2945,18 +3081,26 @@ def fetch_tweet_thread_markdown(
         _normalize_posted_kind(posted_kind) if normalized_capture_source == "posted" else None
     )
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=headless)
         state_path = _resolve_storage_state(storage_state)
-        context_kwargs = {"user_agent": USER_AGENT}
+        # Authenticated detail pages currently require a desktop Chromium window.
+        if headless is None:
+            headless = state_path is None
+        browser = playwright.chromium.launch(headless=headless)
+        context_kwargs = {"user_agent": USER_AGENT, "locale": "en-US"}
         if state_path:
             context_kwargs["storage_state"] = str(state_path)
-        context = browser.new_context(**context_kwargs)
+        try:
+            context = browser.new_context(**context_kwargs)
+        except (OSError, ValueError):
+            if state_path is not None:
+                raise XAuthenticationError("The saved X session could not be read.") from None
+            raise
         if state_path:
             context.add_init_script(STEALTH_SNIPPET)
         page = context.new_page()
         quoted_status = _attach_quoted_status_listener(page)
         tweet_detail = _attach_tweet_detail_listener(page)
-        page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        document = _navigate_to_tweet(page, url)
         _wait_with_log(page, WAIT_MS, "load the tweet")
         _raise_if_access_issue(page)
 
@@ -2968,8 +3112,12 @@ def fetch_tweet_thread_markdown(
                 "It may require login or be unavailable."
             )
 
-        target_parts = _extract_tweet_parts(article, url, page=page, quoted_status_id=quoted_status["id"])
-        target_time_text, target_time_datetime = _extract_time_details(article)
+        thread_payload = _read_tweet_detail(page, tweet_detail, document, url)
+        target_id = _status_id_from_url(url)
+        target_result = _find_tweet_result_by_rest_id(thread_payload, target_id)
+        quoted_id = _find_quoted_status_id(target_result) if target_result else quoted_status["id"]
+        target_parts = _extract_tweet_parts(article, url, page=page, quoted_status_id=quoted_id)
+        target_time_text, target_time_datetime = _extract_time_details(article, url)
         effective_author_handle, effective_time_text, effective_time_datetime = _resolve_thread_context(
             context_author_handle,
             context_time_text,
@@ -2984,11 +3132,6 @@ def fetch_tweet_thread_markdown(
             capture_source=normalized_capture_source,
         )
 
-        thread_payload = tweet_detail.get("payload")
-        if thread_payload is None:
-            thread_payload = _wait_for_tweet_detail(page, TWEET_DETAIL_WAIT_MS)
-            if thread_payload is not None:
-                tweet_detail["payload"] = thread_payload
         parent_url = reply_parent_url or _reply_parent_url_from_payload(thread_payload, url)
         if _should_download_reply_chain(
             capture_source=normalized_capture_source,
@@ -3021,12 +3164,9 @@ def fetch_tweet_thread_markdown(
                 posted_kind=normalized_posted_kind,
             ), filename
 
-        if thread_payload is None:
-            thread_payload = _wait_for_tweet_detail(page, TWEET_DETAIL_WAIT_MS)
-            if thread_payload is not None:
-                tweet_detail["payload"] = thread_payload
         thread_marker = _has_thread_marker(article)
-        thread_ids = _extract_thread_ids_from_payload(
+        ancestors = _same_author_ancestor_ids(thread_payload, target_id, effective_author_handle)
+        thread_ids = ancestors or _extract_thread_ids_from_payload(
             thread_payload,
             author_handle=effective_author_handle,
             anchor_time_datetime=effective_time_datetime,
@@ -3038,7 +3178,6 @@ def fetch_tweet_thread_markdown(
             if thread_payload is None and thread_marker:
                 _wait_with_log(page, WAIT_MS, "load the thread")
                 thread_payload = tweet_detail.get("payload")
-                thread_marker = _has_thread_marker(article)
                 thread_ids = _extract_thread_ids_from_payload(
                     thread_payload,
                     author_handle=effective_author_handle,
@@ -3055,20 +3194,18 @@ def fetch_tweet_thread_markdown(
                     posted_kind=normalized_posted_kind,
                 ), filename
 
-        target_id = _status_id_from_url(url)
         target_idx = None
         if target_id:
-            selector = f"a[href*='/status/{target_id}']"
-            for idx in range(total):
-                if articles.nth(idx).locator(selector).count() > 0:
-                    target_idx = idx
-                    break
+            target_idx = article.evaluate(
+                "(target) => [...document.querySelectorAll('article')].indexOf(target)"
+            )
 
         entries: List[tuple[str | None, str | None, str | None]] = []
         for idx in range(total):
             article_handle = articles.nth(idx)
             _, author_handle = _extract_author_details(article_handle)
-            time_text, time_datetime = _extract_time_details(article_handle)
+            article_url = url if idx == target_idx else _extract_article_status_url(article_handle, author_handle)
+            time_text, time_datetime = _extract_time_details(article_handle, article_url)
             entries.append((author_handle, time_text, time_datetime))
 
         selected_indices = _select_thread_indices(
@@ -3094,10 +3231,13 @@ def fetch_tweet_thread_markdown(
                 if target_id and rest_id == target_id:
                     thread_parts.append((section_url, target_parts))
                     continue
-                page.goto(section_url, wait_until="domcontentloaded", timeout=60000)
+                _navigate_to_tweet(page, section_url)
                 _wait_with_log(page, WAIT_MS, "load a tweet from the thread")
                 art = _locate_tweet_article(page, section_url)
                 if art is None:
+                    _raise_if_access_issue(page)
+                    if ancestors:
+                        raise RuntimeError(f"Could not load the thread tweet {rest_id}.")
                     continue
                 parts = _extract_tweet_parts(art, section_url, page=page)
                 thread_parts.append((section_url, parts))
@@ -3206,14 +3346,14 @@ def parse_args() -> argparse.Namespace:
         "--headless",
         dest="headless",
         action="store_true",
-        default=True,
-        help="Run Chromium in headless mode (default).",
+        default=None,
+        help="Run Chromium without a window (default for anonymous captures).",
     )
     headless_group.add_argument(
         "--no-headless",
         dest="headless",
         action="store_false",
-        help="Open Chromium with UI (useful for debugging).",
+        help="Open Chromium with a window (default for authenticated captures).",
     )
     return parser.parse_args()
 

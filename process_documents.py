@@ -26,7 +26,12 @@ def parse_args():
         choices=[*PIPELINE_TARGETS, "all"],
         help="Process only the specified types",
     )
-    return p.parse_args()
+    p.add_argument("--retry-only", action="store_true",
+                   help="Process only saved URLs from Incoming/tweets_failed.txt.")
+    args = p.parse_args()
+    if args.retry_only and args.targets != ["tweets"]:
+        p.error("--retry-only requires the tweets target on its own")
+    return args
 
 
 def get_year_from_args_and_env(args) -> int:
@@ -45,6 +50,8 @@ def main():
 
     if "all" in args.targets:
         success = processor.process_all()
+    elif args.retry_only:
+        success = processor.process_targets(args.targets, retry_only=True)
     else:
         success = processor.process_targets(args.targets)
 

@@ -1553,12 +1553,16 @@ def build_consolidated_from_files(
     capture_source: str = DEFAULT_CAPTURE_SOURCE,
     heading: str | None = None,
     additional_entries: Iterable[TweetEntry] = (),
+    entry_order: dict[Path, int] | None = None,
 ) -> int:
     """Use the existing renderer and cleanup with an explicit source file list."""
     entries = [_build_entry(path) for path in source_markdown] + list(additional_entries)
     if not entries:
         return 0
-    entries.sort(key=lambda item: (item.mtime, item.title.lower()))
+    if entry_order is None:
+        entries.sort(key=lambda item: (item.mtime, item.title.lower()))
+    else:
+        entries.sort(key=lambda item: entry_order[item.path])
     latest_tweet_mtime = max(entry.mtime for entry in entries)
     consolidated_mtime = latest_tweet_mtime + 60
     consolidated_at = U.utc_now_iso()

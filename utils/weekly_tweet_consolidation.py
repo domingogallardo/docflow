@@ -71,6 +71,7 @@ def consolidate_week(state_path: Path, base_dir: Path, *, dry_run: bool = False)
     selected = [c for c in state["candidates"] if c.get("selected")]
     if len(selected) != SELECTION_SIZE or len({c["id"] for c in selected}) != SELECTION_SIZE:
         raise ValueError(f"Weekly selection must contain {SELECTION_SIZE} unique tweets")
+    selected.sort(key=lambda candidate: candidate.get("rank") or SELECTION_SIZE + 1)
 
     targets: set[str] = set()
     for candidate in selected:
@@ -128,7 +129,11 @@ def consolidate_week(state_path: Path, base_dir: Path, *, dry_run: bool = False)
     tweets_dir = base_dir / "Tweets" / f"Tweets {start.year}"
     output_base = f"Tweets semana {week}"
     output_paths = [tweets_dir / f"{output_base}.{ext}" for ext in ("md", "html")]
-    if not missing and manifest == previous and all(p.exists() for p in output_paths):
+    if (
+        not missing and manifest == previous
+        and list(resolved) == list(previous["selected_files"])
+        and all(p.exists() for p in output_paths)
+    ):
         return True
     if missing:
         print(f"Weekly consolidation {week}: waiting for {len(missing)} downloaded tweet(s)")
@@ -163,6 +168,7 @@ def consolidate_week(state_path: Path, base_dir: Path, *, dry_run: bool = False)
         builder.build_consolidated_from_files(
             tweets_dir, regular, day=f"{start.date()}–{(end - timedelta(days=1)).date()}",
             output_base=output_base, heading=output_base, additional_entries=articles,
+            entry_order={path: index for index, path in enumerate(files)},
         )
         for path, mtime in old_mtimes.items():
             builder._set_mtime(path, mtime)

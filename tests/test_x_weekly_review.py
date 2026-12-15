@@ -279,6 +279,7 @@ class _FakeChromium:
         self.launch_count = 0
 
     def launch(self, **kwargs):
+        assert kwargs["headless"] is False
         self.launch_count += 1
         return _FakeBrowser()
 
@@ -561,8 +562,11 @@ class _LikePage:
 
     def locator(self, selector):
         self.selectors.append(selector)
-        if selector.startswith('article:has'):
-            assert selector == "article:has(a[href$='/status/100'] time)"
+        if selector.startswith('main article:has'):
+            assert "a[href$='/status/100'] time" in selector
+            assert "a[href$='/status/100']:text-matches" in selector
+            assert "a[href$='/status/100/history']" in selector
+            assert selector.endswith(":visible")
             return _LikeLocator(self, 'article')
         assert selector.startswith('iframe')
         return _LikeLocator(self, 'challenge')
@@ -614,6 +618,30 @@ def test_unresolved_thread_detail_never_marks_the_anchor(tmp_path, monkeypatch):
     with pytest.raises(weekly.LikeAttemptError, match='thread target not resolved'):
         weekly._perform_like_attempt(session, candidate)
     assert page.clicks == 0
+
+
+def test_streamed_conversation_resolves_same_author_reply():
+    def tweet(id, **fields):
+        return {
+            "__typename": "Tweet",
+            "rest_id": id,
+            "core": {"user_results": {"result": {"core": {"screen_name": "author"}}}},
+            **fields,
+        }
+
+    root = tweet("100")
+    reply = tweet("101", reply_to_results={"rest_id": "100"})
+    payload = {"data": {"threaded_conversation_with_injections_v2": [
+        root, reply, tweet("101")
+    ]}}
+    incomplete = {"data": {"tweet_result_by_rest_id": root}}
+    html = f"<script>cache({json.dumps(json.dumps(incomplete))});</script>"
+    html += f"<script>cache({json.dumps(json.dumps(payload))});</script>"
+    detail = weekly._embedded_thread_detail(html, "100")
+
+    assert detail == payload
+    assert weekly._resolve_like_target({"id": "100", "author_handle": "@author"}, detail)[0] == "101"
+    assert weekly._embedded_thread_detail(html, "999") is None
 
 
 @pytest.mark.parametrize('status,kind', [(401, 'authentication'), (403, 'authentication'),
