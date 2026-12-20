@@ -5,6 +5,7 @@ from email.message import EmailMessage
 import json
 from pathlib import Path
 import re
+import shutil
 from tempfile import TemporaryDirectory
 from urllib.parse import unquote, urlsplit
 
@@ -47,15 +48,21 @@ def download_pdf(response: requests.Response, destination: Path) -> None:
                 if b"%PDF-" not in stream.read(1024):
                     raise ValueError("The link did not return a PDF. Use the direct download URL.")
                 stream.seek(0, 2)
-        size = stream.tell()
-        stream.seek(0)
-        has_header = b"%PDF-" in stream.read(1024)
-        stream.seek(max(0, size - 1024))
-        if not has_header or not stream.read().rstrip().endswith(b"%%EOF"):
-            raise ValueError("The link did not return a complete PDF. Use the direct download URL.")
+        validate_pdf(stream)
 
 
-def archive_pdf(url: str, base_dir: Path, year: int, *, title: str | None = None) -> dict[str, str]:
+def validate_pdf(stream) -> None:
+    stream.seek(0, 2)
+    size = stream.tell()
+    stream.seek(0)
+    has_header = b"%PDF-" in stream.read(1024)
+    stream.seek(max(0, size - 1024))
+    if not has_header or not stream.read().rstrip().endswith(b"%%EOF"):
+        raise ValueError("The link did not return a complete PDF. Use the direct download URL.")
+
+
+def archive_pdf(url: str, base_dir: Path, year: int, *, title: str | None = None,
+                source_file: Path | None = None) -> dict[str, str]:
     try:
         url = valid_url(url)
         if any(ord(char) < 32 or char in '<>"' for char in url):
@@ -71,12 +78,20 @@ def archive_pdf(url: str, base_dir: Path, year: int, *, title: str | None = None
     else:
         with TemporaryDirectory(prefix=".docflow-pdf-", dir=base_dir) as temporary:
             staged = Path(temporary) / "download.pdf"
-            with requests.get(url, stream=True, timeout=(10, 25)) as response:
-                response.raise_for_status()
-                saved_title = " ".join((title or "").split())
-                if not saved_title:
-                    saved_title = " ".join(download_title(response).split()) or "Document"
-                download_pdf(response, staged)
+            saved_title = " ".join((title or "").split())
+            if source_file is None:
+                with requests.get(url, stream=True, timeout=(10, 25)) as response:
+                    response.raise_for_status()
+                    if not saved_title:
+                        saved_title = " ".join(download_title(response).split()) or "Document"
+                    download_pdf(response, staged)
+            else:
+                if source_file.suffix.lower() != ".pdf":
+                    raise ValueError("The library document must be a PDF file.")
+                shutil.copyfile(source_file, staged)
+                with staged.open("rb") as stream:
+                    validate_pdf(stream)
+                saved_title = saved_title or source_file.stem
 
             directory = root / f"Pdfs {year}"
             directory.mkdir(parents=True, exist_ok=True)
@@ -106,9 +121,11 @@ def main() -> None:
     parser.add_argument("url")
     parser.add_argument("--title")
     parser.add_argument("--year", type=int)
+    parser.add_argument("--source-file", type=Path)
     args = parser.parse_args()
     try:
-        result = archive_pdf(args.url, cfg.BASE_DIR, args.year or cfg.get_default_year(), title=args.title)
+        result = archive_pdf(args.url, cfg.BASE_DIR, args.year or cfg.get_default_year(), title=args.title,
+                             source_file=args.source_file)
     except requests.RequestException:
         result = {"status": "failed", "message": "Docflow could not download the PDF from this URL."}
     except ValueError as exc:

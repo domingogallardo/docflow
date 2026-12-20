@@ -6,12 +6,17 @@ import os
 from pathlib import Path
 import subprocess
 
+from library_requests import get_request, library_url, request_import
+
 ROOT = Path(__file__).resolve().parent
 
 
-def run_archive(url: str, *, kind: str = "article", title: str | None = None) -> dict[str, str]:
+def run_archive(url: str, *, kind: str = "article", title: str | None = None,
+                file_name: str | None = None) -> dict[str, object]:
     if "\0" in url or (title is not None and "\0" in title):
         return {"status": "failed", "message": "Provide a valid URL and title."}
+    if library_url(url):
+        return request_import(url, kind, title, file_name)
     result_prefix = f"DOCFLOW_{kind.upper()}_RESULT "
     options = [f"--title={title}"] if title is not None else []
     environment = os.environ.copy()
@@ -59,6 +64,11 @@ def create_server():
 
     server = FastMCP("Docflow", instructions=(
         "Archive a web article or a PDF in Domingo's Docflow when asked to save its URL. "
+        "To archive a Markdown or PDF already in the ChatGPT library, pass its exact private "
+        "https://chatgpt.com/space/file/libfile_... URL to guardar_articulo or guardar_pdf. "
+        "If known, also pass its exact library file name (nombre_archivo) to help locate it. "
+        "Library imports are queued with a request_id. Use consultar_importacion to check their result. "
+        "Only report successful archival after the request status is archived or already_archived. "
         "Pass the exact URL provided or verified. For a PDF, pass the requested title if supplied. "
         "Report the returned status, including any index warning. "
         "Find saved articles with buscar_articulos and pass a result's ruta to leer_articulo to read it. "
@@ -68,16 +78,21 @@ def create_server():
     @server.tool(annotations=ToolAnnotations(
         readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=True,
     ))
-    async def guardar_articulo(url: str) -> dict[str, str]:
-        """Download one article from an HTTP(S) URL and archive it in Docflow now."""
-        return await asyncio.to_thread(run_archive, url)
+    async def guardar_articulo(url: str, nombre_archivo: str | None = None) -> dict[str, object]:
+        """Archive an article URL or queue a Markdown file from its ChatGPT library URL."""
+        return await asyncio.to_thread(run_archive, url, file_name=nombre_archivo)
 
     @server.tool(annotations=ToolAnnotations(
         readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=True,
     ))
-    async def guardar_pdf(url: str, titulo: str | None = None) -> dict[str, str]:
-        """Archive a PDF now from its direct HTTP(S) URL, with an optional title (titulo)."""
-        return await asyncio.to_thread(run_archive, url, kind="pdf", title=titulo)
+    async def guardar_pdf(url: str, titulo: str | None = None, nombre_archivo: str | None = None) -> dict[str, object]:
+        """Archive a direct PDF URL or queue a PDF from its ChatGPT library URL, optionally with a title."""
+        return await asyncio.to_thread(run_archive, url, kind="pdf", title=titulo, file_name=nombre_archivo)
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+    async def consultar_importacion(request_id: str) -> dict[str, object]:
+        """Check a queued ChatGPT library import using the request_id returned by a save tool."""
+        return await asyncio.to_thread(get_request, request_id)
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     async def buscar_articulos(consulta: str, anio: int | None = None, limite: int = 10) -> dict[str, object]:

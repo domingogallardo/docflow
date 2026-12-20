@@ -614,6 +614,13 @@ Docflow archives the PDF and its Markdown sidecar, then returns its intranet vie
 path. Omitting the title uses the download filename or the URL. Saving the same
 URL again returns the existing document and its title.
 
+Both MCP save tools also accept an exact private ChatGPT library file URL.
+`guardar_articulo` imports Markdown and `guardar_pdf` imports PDF. They return
+a queued `request_id`; `consultar_importacion(request_id)` checks the actual
+archive outcome. A dedicated local Codex conversation downloads the original
+file through the authenticated ChatGPT browser and invokes the locked pipeline.
+See [ChatGPT library imports](docs/library-import.md) for the receiver workflow.
+
 `buscar_articulos(consulta, anio=None, limite=10)` searches the Home index for
 all query words, ignoring case and accents and favoring title matches. It
 returns the title, summary excerpt, current stage, last recorded reading,
