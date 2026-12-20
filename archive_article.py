@@ -10,10 +10,12 @@ from capture_queue import completed_document, document_index, valid_url
 from pipeline_manager import DocumentProcessor
 from path_utils import unique_path
 from utils import upsert_front_matter
+from utils.site_state import move_to_reading
 from web_clipper_wrapper import download_url_to_markdown, read_urls_from_file
 
 
-def archive_article(url: str, base_dir: Path, year: int, *, source_file: Path | None = None) -> dict[str, str]:
+def archive_article(url: str, base_dir: Path, year: int, *, source_file: Path | None = None,
+                    reading: bool = False, existing_only: bool = False) -> dict[str, str]:
     """Download a single URL and verify the resulting archived Markdown and HTML."""
     url = valid_url(url)
     if any(ord(char) < 32 or char in '<>"' for char in url):
@@ -23,6 +25,8 @@ def archive_article(url: str, base_dir: Path, year: int, *, source_file: Path | 
     by_url, _ = document_index(base_dir)
     path = by_url.get(url)
     already_archived = path is not None and completed_document(path, base_dir)
+    if existing_only and not already_archived:
+        raise ValueError("The archived article could not be found.")
     if not already_archived:
         if path is None or path.parent != processor.incoming:
             if source_file is None:
@@ -46,10 +50,14 @@ def archive_article(url: str, base_dir: Path, year: int, *, source_file: Path | 
     if url not in read_urls_from_file(processor.processed_history):
         processor._append_url_history([url], history_path=processor.processed_history)
     html = path.with_suffix(".html").relative_to(base_dir / "Posts")
-    return {
+    result = {
         "status": "already_archived" if already_archived else "archived",
         "article_path": "/posts/raw/" + quote(html.as_posix()),
     }
+    if reading:
+        move_to_reading(base_dir, (Path("Posts") / html).as_posix())
+        result["stage"] = "reading"
+    return result
 
 
 def main() -> None:
@@ -57,9 +65,12 @@ def main() -> None:
     parser.add_argument("url")
     parser.add_argument("--year", type=int)
     parser.add_argument("--source-file", type=Path)
+    parser.add_argument("--reading", action="store_true")
+    parser.add_argument("--existing-only", action="store_true")
     args = parser.parse_args()
     try:
-        result = archive_article(args.url, cfg.BASE_DIR, args.year or cfg.get_default_year(), source_file=args.source_file)
+        result = archive_article(args.url, cfg.BASE_DIR, args.year or cfg.get_default_year(),
+                                 source_file=args.source_file, reading=args.reading, existing_only=args.existing_only)
     except Exception as exc:
         parser.exit(1, f"Article archival failed: {exc}\n")
     print("DOCFLOW_ARTICLE_RESULT " + json.dumps(result))

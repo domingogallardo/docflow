@@ -165,6 +165,12 @@ def set_reading_path(base_dir: Path, rel_path: str) -> bool:
     return not already
 
 
+def move_to_reading(base_dir: Path, rel_path: str) -> bool:
+    """Move a library file to Reading, including a previously completed file."""
+    changed = set_reading_path(base_dir, rel_path)
+    return clear_done_path(base_dir, rel_path) or changed
+
+
 def pop_reading_path(base_dir: Path, rel_path: str) -> dict[str, Any] | None:
     key = normalize_rel_path(rel_path)
     state = load_reading_state(base_dir)

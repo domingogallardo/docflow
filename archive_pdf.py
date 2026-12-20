@@ -16,6 +16,7 @@ from capture_queue import valid_url
 from path_utils import unique_pair
 from utils import ensure_pdf_sidecar_markdown, register_paths, split_front_matter
 from utils.site_paths import viewer_url_for_rel_path
+from utils.site_state import move_to_reading
 
 
 def archived_pdf(root: Path, url: str) -> tuple[Path, str] | None:
@@ -62,7 +63,7 @@ def validate_pdf(stream) -> None:
 
 
 def archive_pdf(url: str, base_dir: Path, year: int, *, title: str | None = None,
-                source_file: Path | None = None) -> dict[str, str]:
+                source_file: Path | None = None, reading: bool = False, existing_only: bool = False) -> dict[str, str]:
     try:
         url = valid_url(url)
         if any(ord(char) < 32 or char in '<>"' for char in url):
@@ -72,6 +73,8 @@ def archive_pdf(url: str, base_dir: Path, year: int, *, title: str | None = None
 
     root = base_dir / "Pdfs"
     previous = archived_pdf(root, url)
+    if existing_only and not previous:
+        raise ValueError("The archived PDF could not be found.")
     if previous:
         pdf, saved_title = previous
         status = "already_archived"
@@ -112,8 +115,12 @@ def archive_pdf(url: str, base_dir: Path, year: int, *, title: str | None = None
         register_paths([pdf], base_dir=base_dir, historial_path=history)
         status = "archived"
 
-    return {"status": status, "title": saved_title,
-            "pdf_path": viewer_url_for_rel_path(pdf.relative_to(base_dir).as_posix())}
+    rel_path = pdf.relative_to(base_dir).as_posix()
+    result = {"status": status, "title": saved_title, "pdf_path": viewer_url_for_rel_path(rel_path)}
+    if reading:
+        move_to_reading(base_dir, rel_path)
+        result["stage"] = "reading"
+    return result
 
 
 def main() -> None:
@@ -122,10 +129,12 @@ def main() -> None:
     parser.add_argument("--title")
     parser.add_argument("--year", type=int)
     parser.add_argument("--source-file", type=Path)
+    parser.add_argument("--reading", action="store_true")
+    parser.add_argument("--existing-only", action="store_true")
     args = parser.parse_args()
     try:
         result = archive_pdf(args.url, cfg.BASE_DIR, args.year or cfg.get_default_year(), title=args.title,
-                             source_file=args.source_file)
+                             source_file=args.source_file, reading=args.reading, existing_only=args.existing_only)
     except requests.RequestException:
         result = {"status": "failed", "message": "Docflow could not download the PDF from this URL."}
     except ValueError as exc:

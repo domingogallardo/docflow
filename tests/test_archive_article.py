@@ -70,3 +70,13 @@ def test_mcp_archive_result(monkeypatch, returncode, stdout, status):
     assert result["status"] == status
     if stdout and returncode:
         assert "index failed" in result["message"]
+
+
+@pytest.mark.parametrize("kind", ["article", "pdf"])
+def test_mcp_passes_reading_option(monkeypatch, kind):
+    def run(command, **kwargs):
+        assert command[-4:] == [f"--{kind}-url", "--reading", "--", "https://example.com/doc"]
+        return SimpleNamespace(returncode=0, stdout=f'DOCFLOW_{kind.upper()}_RESULT {{"status":"archived","stage":"reading"}}\n')
+
+    monkeypatch.setattr(docflow_mcp.subprocess, "run", run)
+    assert docflow_mcp.run_archive("https://example.com/doc", kind=kind, reading=True)["stage"] == "reading"

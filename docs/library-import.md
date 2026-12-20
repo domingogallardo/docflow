@@ -6,6 +6,11 @@ unchanged. A library request returns `request_id`; `consultar_importacion` check
 status. If the file name is known, include `nombre_archivo` to help locate it in the
 library. Only `archived` or `already_archived` confirms ingestion.
 
+Pass `leyendo=true` to either save tool to add the document to Reading during
+archival. The request keeps this preference while queued, and the final receipt
+includes `stage: reading`. Requesting Reading for an already archived library file
+moves the existing document without another browser download.
+
 The local MCP stores requests in `~/Library/Application Support/Docflow Library MCP/requests.sqlite`
 and queues a message using `codex queue` to the dedicated local Codex thread identified
 in that directory's `receiver` file. Repeated requests for a URL and type return the

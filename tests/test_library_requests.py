@@ -8,6 +8,7 @@ import archive_article
 import archive_pdf
 import docflow_mcp
 import library_requests as library
+from utils.site_state import is_done, is_reading, set_done_path
 
 URL = "https://chatgpt.com/space/file/libfile_123abc"
 PDF = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
@@ -71,6 +72,14 @@ def test_archive_pdf_from_local_file(tmp_path):
     assert result["status"] == "archived"
     assert (tmp_path / "Pdfs/Pdfs 2025/Original.pdf").read_bytes() == PDF
     assert archive_pdf.archive_pdf(URL, tmp_path, 2025, source_file=source)["status"] == "already_archived"
+    rel_path = "Pdfs/Pdfs 2025/Original.pdf"
+    assert not is_reading(tmp_path, rel_path)
+    set_done_path(tmp_path, rel_path)
+    promoted = archive_pdf.archive_pdf(URL, tmp_path, 2025, source_file=source, reading=True)
+    assert promoted["status"] == "already_archived"
+    assert promoted["stage"] == "reading"
+    assert is_reading(tmp_path, rel_path)
+    assert not is_done(tmp_path, rel_path)
 
 
 def test_archive_markdown_from_local_file(tmp_path, monkeypatch):
@@ -84,3 +93,62 @@ def test_archive_markdown_from_local_file(tmp_path, monkeypatch):
     assert "Original text." in archive.read_text()
     assert URL in archive.read_text()
     assert archive_article.archive_article(URL, tmp_path, 2025, source_file=source)["status"] == "already_archived"
+    rel_path = "Posts/Posts 2025/Library article.html"
+    assert not is_reading(tmp_path, rel_path)
+    assert archive_article.archive_article(URL, tmp_path, 2025, source_file=source, reading=True)["stage"] == "reading"
+    assert is_reading(tmp_path, rel_path)
+
+
+def test_reading_library_request_and_existing_receipt(tmp_path, monkeypatch):
+    monkeypatch.setattr(library, "STATE", tmp_path)
+    (tmp_path / "receiver").write_text("11111111-2222-4333-8444-555555555555")
+    commands = []
+
+    def run(command, **kwargs):
+        commands.append(command)
+        if command[1] == "queue":
+            return SimpleNamespace(returncode=0)
+        assert "--reading" in command
+        status = "archived" if "--source-file" in command else "already_archived"
+        return SimpleNamespace(returncode=0, stdout=(
+            'DOCFLOW_PDF_RESULT {"status":"' + status + '","pdf_path":"/pdfs/view/Original.pdf","stage":"reading"}'
+        ))
+
+    monkeypatch.setattr(library.subprocess, "run", run)
+    initial = docflow_mcp.run_archive(URL, kind="pdf", reading=True)
+    assert initial["reading"] is True
+    downloaded = tmp_path / "Original.pdf"
+    downloaded.write_bytes(PDF)
+    final = library.complete_request(initial["request_id"], downloaded, "Original.pdf")
+    assert final["stage"] == "reading"
+    assert final["status"] == "archived"
+    repeated = docflow_mcp.run_archive(URL, kind="pdf", reading=True)
+    assert repeated["request_id"] == initial["request_id"]
+    assert repeated["stage"] == "reading"
+    assert "--existing-only" in commands[-1]
+    assert "--source-file" not in commands[-1]
+    assert len(commands) == 3
+
+
+def test_reading_added_during_an_active_library_archive(tmp_path, monkeypatch):
+    monkeypatch.setattr(library, "STATE", tmp_path)
+    (tmp_path / "receiver").write_text("11111111-2222-4333-8444-555555555555")
+
+    def run(command, **kwargs):
+        if command[1] == "queue":
+            return SimpleNamespace(returncode=0)
+        if "--source-file" in command:
+            assert "--reading" not in command
+            late = library.request_import(URL, "article", reading=True)
+            assert late["status"] == "archiving"
+            return SimpleNamespace(returncode=0, stdout='DOCFLOW_ARTICLE_RESULT {"status":"archived","article_path":"/posts/raw/article.html"}')
+        assert "--reading" in command and "--existing-only" in command
+        return SimpleNamespace(returncode=0, stdout='DOCFLOW_ARTICLE_RESULT {"status":"already_archived","stage":"reading","article_path":"/posts/raw/article.html"}')
+
+    monkeypatch.setattr(library.subprocess, "run", run)
+    initial = library.request_import(URL, "article")
+    downloaded = tmp_path / "Original.md"
+    downloaded.write_text("# Original")
+    result = library.complete_request(initial["request_id"], downloaded, "Original.md")
+    assert result["stage"] == "reading"
+    assert result["reading"] is True

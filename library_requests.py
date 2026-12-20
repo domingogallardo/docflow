@@ -38,14 +38,19 @@ def database():
     connection.row_factory = sqlite3.Row
     connection.execute('''CREATE TABLE IF NOT EXISTS requests (
         request_id TEXT PRIMARY KEY, url TEXT NOT NULL, kind TEXT NOT NULL,
-        title TEXT, status TEXT NOT NULL, result TEXT, file_name TEXT, UNIQUE(url, kind)
+        title TEXT, status TEXT NOT NULL, result TEXT, file_name TEXT,
+        reading INTEGER NOT NULL DEFAULT 0, UNIQUE(url, kind)
     )''')
     try:
         with connection:
-            if "file_name" not in {row[1] for row in connection.execute("PRAGMA table_info(requests)")}:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(requests)")}
+            if not {"file_name", "reading"}.issubset(columns):
                 connection.execute("BEGIN IMMEDIATE")
-                if "file_name" not in {row[1] for row in connection.execute("PRAGMA table_info(requests)")}:
+                columns = {row[1] for row in connection.execute("PRAGMA table_info(requests)")}
+                if "file_name" not in columns:
                     connection.execute("ALTER TABLE requests ADD COLUMN file_name TEXT")
+                if "reading" not in columns:
+                    connection.execute("ALTER TABLE requests ADD COLUMN reading INTEGER NOT NULL DEFAULT 0")
             yield connection
     finally:
         connection.close()
@@ -68,6 +73,7 @@ def get_request(request_id: str) -> dict:
     if row is None:
         return {"status": "not_found", "request_id": request_id}
     result = dict(row)
+    result["reading"] = bool(result["reading"])
     details = result.pop("result")
     if details:
         result.update({key: value for key, value in json.loads(details).items() if key != "status"})
@@ -81,7 +87,7 @@ def record_result(request_id: str, result: dict, *, expected: str) -> None:
 
 
 def request_import(url: str, kind: str, title: str | None = None,
-                   file_name: str | None = None) -> dict:
+                   file_name: str | None = None, *, reading: bool = False) -> dict:
     url = library_url(url)
     if url is None or kind not in {"article", "pdf"}:
         return {"status": "failed", "message": "Provide a valid ChatGPT library file URL."}
@@ -90,11 +96,14 @@ def request_import(url: str, kind: str, title: str | None = None,
     request_id = uuid4().hex
     with database() as connection:
         inserted = connection.execute(
-            "INSERT OR IGNORE INTO requests (request_id, url, kind, title, status, file_name) VALUES (?, ?, ?, ?, 'queued', ?)",
-            (request_id, url, kind, title, file_name),
+            "INSERT OR IGNORE INTO requests (request_id, url, kind, title, status, file_name, reading) "
+            "VALUES (?, ?, ?, ?, 'queued', ?, ?)",
+            (request_id, url, kind, title, file_name, reading),
         ).rowcount
         row = connection.execute("SELECT request_id, status FROM requests WHERE url = ? AND kind = ?", (url, kind)).fetchone()
         request_id = row["request_id"]
+        if reading:
+            connection.execute("UPDATE requests SET reading = 1 WHERE request_id = ?", (request_id,))
         if not inserted and row["status"] == "archiving":
             with completion_lock(request_id) as available:
                 if available:
@@ -123,7 +132,10 @@ def request_import(url: str, kind: str, title: str | None = None,
                            cwd=ROOT, env=environment, timeout=30, check=True, capture_output=True)
         except (OSError, ValueError, subprocess.SubprocessError):
             record_result(request_id, {"status": "failed", "message": "Could not queue the Codex receiver."}, expected="queued")
-    return get_request(request_id)
+    request = get_request(request_id)
+    if reading and request["status"] in {"archived", "already_archived"}:
+        return promote_archived_request(request)
+    return request
 
 
 def complete_request(request_id: str, downloaded: Path, filename: str) -> dict:
@@ -148,26 +160,62 @@ def archive_request(request: dict, downloaded: Path, filename: str) -> dict:
                                      (request_id,)).rowcount
     if not claimed:
         return get_request(request_id)
-    kind = request["kind"]
     try:
         with tempfile.TemporaryDirectory(prefix="docflow-library-", dir=STATE) as folder:
             original = Path(folder) / filename
             shutil.copyfile(downloaded, original)
-            options = [f"--title={request['title']}"] if kind == "pdf" and request["title"] else []
-            command = ["/bin/bash", str(ROOT / "bin/docflow.sh"), f"--{kind}-url", *options,
-                       "--source-file", str(original), "--", request["url"]]
-            completed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, errors="replace")
+            result = run_request_archive(get_request(request_id), original=original)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        result = {"status": "failed", "message": "Could not finish the library import."}
+    # A Reading request can arrive while a different request for this URL is
+    # already running. Check the latest intent and finalize in the same DB transaction.
+    with database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        reading = connection.execute("SELECT reading FROM requests WHERE request_id = ?", (request_id,)).fetchone()[0]
+        needs_reading = reading and result["status"] in {"archived", "already_archived"} and result.get("stage") != "reading"
+        if not needs_reading:
+            connection.execute("UPDATE requests SET status = ?, result = ? WHERE request_id = ? AND status = 'archiving'",
+                               (result["status"], json.dumps(result), request_id))
+    if needs_reading:
+        result = run_request_archive(get_request(request_id))
+        record_result(request_id, result, expected="archiving")
+    return get_request(request_id)
+
+
+def run_request_archive(request: dict, *, original: Path | None = None) -> dict:
+    kind = request["kind"]
+    options = [f"--title={request['title']}"] if kind == "pdf" and request["title"] else []
+    if request["reading"]:
+        options.append("--reading")
+    if original is not None:
+        options.extend(["--source-file", str(original)])
+    else:
+        options.append("--existing-only")
+    command = ["/bin/bash", str(ROOT / "bin/docflow.sh"), f"--{kind}-url", *options, "--", request["url"]]
+    try:
+        completed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, errors="replace")
         if completed.returncode == 75:
-            record_result(request_id, {"status": "queued", "message": "Docflow is busy. Retry completion shortly."}, expected="archiving")
-            return get_request(request_id)
+            return {"status": "queued", "message": "Docflow is busy. Retry completion shortly."}
         prefix = f"DOCFLOW_{kind.upper()}_RESULT "
         result = next((json.loads(line[len(prefix):]) for line in reversed(completed.stdout.splitlines())
                        if line.startswith(prefix)), {"status": "failed", "message": "Docflow could not verify the archive."})
         if completed.returncode and result["status"] in {"archived", "already_archived"}:
             result["message"] = "The document is archived, but an intranet index failed to rebuild."
+        return result
     except (OSError, ValueError, subprocess.SubprocessError):
-        result = {"status": "failed", "message": "Could not finish the library import."}
-    record_result(request_id, result, expected="archiving")
+        return {"status": "failed", "message": "Could not finish the library import."}
+
+
+def promote_archived_request(request: dict) -> dict:
+    """Apply Reading to an existing receipt without another browser download."""
+    request_id = request["request_id"]
+    with completion_lock(request_id) as available:
+        if not available:
+            return {**request, "status": "busy", "message": "A library import is finishing. Retry shortly."}
+        result = run_request_archive(request)
+        if result["status"] == "queued":
+            return {**request, "status": "busy", "message": result["message"]}
+        record_result(request_id, result, expected=request["status"])
     return get_request(request_id)
 
 

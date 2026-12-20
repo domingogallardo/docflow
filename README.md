@@ -621,6 +621,12 @@ archive outcome. A dedicated local Codex conversation downloads the original
 file through the authenticated ChatGPT browser and invokes the locked pipeline.
 See [ChatGPT library imports](docs/library-import.md) for the receiver workflow.
 
+For either direct URLs or library files, pass `leyendo=true` to either MCP save
+tool to put the document in Reading immediately after archival. The default is
+`false`. When a document already exists, an explicit `leyendo=true` moves the
+existing entry to Reading without creating another document. The successful
+result includes `stage: reading`.
+
 `buscar_articulos(consulta, anio=None, limite=10)` searches the Home index for
 all query words, ignoring case and accents and favoring title matches. It
 returns the title, summary excerpt, current stage, last recorded reading,
