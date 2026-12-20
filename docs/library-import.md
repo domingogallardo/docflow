@@ -11,6 +11,10 @@ archival. The request keeps this preference while queued, and the final receipt
 includes `stage: reading`. Requesting Reading for an already archived library file
 moves the existing document without another browser download.
 
+New Markdown imports record the actual Docflow ingestion time in
+`docflow_ingested_at`, which determines their date section in Posts Browse.
+Posts remain visible in Browse while in Reading or Done.
+
 The local MCP stores requests in `~/Library/Application Support/Docflow Library MCP/requests.sqlite`
 and queues a message using `codex queue` to the dedicated local Codex thread identified
 in that directory's `receiver` file. Repeated requests for a URL and type return the

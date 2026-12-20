@@ -2,13 +2,17 @@
 
 from pathlib import Path
 from types import SimpleNamespace
+from datetime import date
+import os
 
 import config
 import archive_article
 import archive_pdf
 import docflow_mcp
 import library_requests as library
-from utils.site_state import is_done, is_reading, set_done_path
+from utils import split_front_matter
+from utils import build_browse_index
+from utils.site_state import is_done, is_reading, set_done_path, pop_reading_path
 
 URL = "https://chatgpt.com/space/file/libfile_123abc"
 PDF = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
@@ -97,6 +101,53 @@ def test_archive_markdown_from_local_file(tmp_path, monkeypatch):
     assert not is_reading(tmp_path, rel_path)
     assert archive_article.archive_article(URL, tmp_path, 2025, source_file=source, reading=True)["stage"] == "reading"
     assert is_reading(tmp_path, rel_path)
+
+
+def test_new_library_markdown_is_in_todays_browse_even_when_read_or_done(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(config, "OPENAI_KEY", None)
+    monkeypatch.setattr(archive_article, "utc_now_iso", lambda: "2026-12-20T12:00:00Z")
+    monkeypatch.setattr(build_browse_index, "_local_today", lambda: date(2026, 12, 20))
+    source = tmp_path / "Library article.md"
+    source.write_text("---\ndocflow_ingested_at: 2020-01-01T12:00:00Z\n---\n\n# Library article\n\nOriginal text.\n")
+    archive_article.archive_article(URL, tmp_path, 2026, source_file=source, reading=True)
+    rel_path = "Posts/Posts 2026/Library article.html"
+    html = tmp_path / rel_path
+    meta, _ = split_front_matter(html.with_suffix(".md").read_text())
+    assert meta["docflow_ingested_at"] == "2026-12-20T12:00:00Z"
+    assert 'name="docflow-ingested-at"' in html.read_text()
+    assert '2026-12-20T12:00:00Z' in html.read_text()
+    year_page = tmp_path / "_site/browse/posts/Posts 2026/index.html"
+    for icon in ("⚡", "✅"):
+        build_browse_index.build_browse_site(tmp_path)
+        page = year_page.read_text()
+        assert "Hoy</h3>" in page
+        assert page.index("Hoy</h3>") < page.index(">Library article.html</a>")
+        assert "Sin fecha" not in page
+        assert icon in page
+        pop_reading_path(tmp_path, rel_path)
+        set_done_path(tmp_path, rel_path)
+
+
+def test_existing_library_markdown_recovers_ingest_time_without_changing_mtimes(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(config, "OPENAI_KEY", None)
+    posts = tmp_path / "Posts/Posts 2025"
+    posts.mkdir(parents=True)
+    md, html = posts / "Library article.md", posts / "Library article.html"
+    md.write_text(f"---\ndocflow_original_url: {URL}\ndocflow_html_generated_at: 2025-11-02T12:34:56Z\n---\n\n# Original")
+    html.write_text("<html><head></head><body>Original</body></html>")
+    for path in (md, html):
+        os.utime(path, ns=(1_760_000_000_000_000_000, 1_760_000_000_123_456_789))
+    old_mtimes = [p.stat().st_mtime_ns for p in (md, html)]
+    result = archive_article.archive_article(URL, tmp_path, 2025, existing_only=True)
+    assert result["status"] == "already_archived"
+    assert [p.stat().st_mtime_ns for p in (md, html)] == old_mtimes
+    meta, body = split_front_matter(md.read_text())
+    assert body.strip() == "# Original"
+    assert meta["docflow_ingested_at"] == "2025-11-02T12:34:56Z"
+    assert 'name="docflow-ingested-at"' in html.read_text()
+    assert '2025-11-02T12:34:56Z' in html.read_text()
 
 
 def test_reading_library_request_and_existing_receipt(tmp_path, monkeypatch):
