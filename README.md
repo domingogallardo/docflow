@@ -79,7 +79,7 @@ clip, the same entry gains the new clip and keeps its publication date.
   folder labels and the preview card under the finger. Scrolling and pinch zoom stay native.
   Desktop right-click and links without a summary keep their native menus.
   Documents without a saved summary have no preview; no AI calls are made.
-- Browse marks posts in Reading with ⚡ and posts in Done with ✅. Both keep their usual download-date order.
+- Browse marks posts and PDFs in Reading with ⚡ and those in Done with ✅, keeping their usual download-date order.
 - Browse hides other document types while they are in Reading or Done.
 - A 🐦 at the start of a post title marks a link to a tweet selected in a weekly review.
 - Posts 2026 displays saved topic filters at threshold 0.5. Each button appears when it matches at least one visible post. Posts years without assignments show no topic filters.

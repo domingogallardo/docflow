@@ -317,10 +317,10 @@ class DocflowApp:
 
     def rebuild_for_stage_transition(self, rel_path: str, before_stage: str, after_stage: str) -> None:
         impacted_stages = {before_stage, after_stage}
-        in_posts = rel_path.startswith("Posts/")
+        staged_in_browse = rel_path.startswith(("Posts/", "Pdfs/", "PDFs/"))
         self.rebuild_for_path(
             rel_path,
-            rebuild_browse="browse" in impacted_stages or in_posts,
+            rebuild_browse="browse" in impacted_stages or staged_in_browse,
             rebuild_reading="reading" in impacted_stages,
             rebuild_done="done" in impacted_stages,
         )

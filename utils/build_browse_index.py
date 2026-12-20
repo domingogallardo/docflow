@@ -62,6 +62,7 @@ SKIP_DIR_NAMES = {"highlights", "__pycache__"}
 YEAR_SUFFIX_RE = re.compile(r"(\d{4})$")
 YEAR_COUNT_CATEGORIES = {"posts", "tweets", "pdfs", "images"}
 YEAR_SORT_CATEGORIES = {"posts", "tweets", "pdfs", "images"}
+STAGED_BROWSE_CATEGORIES = {"posts", "pdfs"}
 TEMPORAL_GROUP_CATEGORIES = {"posts", "tweets", "podcasts"}
 SEARCH_SUGGESTION_LIMIT = 400
 CONTENT_FILTER_BUTTON_COUNT = 7
@@ -1747,7 +1748,7 @@ def _write_category_directory_page(
             page_cache["filter_sources"] = raw_source_cache
         filter_source_cache = raw_source_cache
 
-    hidden_paths = set() if category == "posts" else done_items.keys() | reading_items.keys()
+    hidden_paths = set() if category in STAGED_BROWSE_CATEGORIES else done_items.keys() | reading_items.keys()
 
     entries, child_dirs, direct_files = _scan_directory(
         base_dir=base_dir,
@@ -2664,7 +2665,7 @@ def rebuild_browse_for_path(base_dir: Path, rel_path: str) -> dict[str, object]:
             if cursor.parent == Path("."):
                 break
             cursor = cursor.parent
-        if category == "posts":
+        if category in STAGED_BROWSE_CATEGORIES:
             dirs_to_update.append(Path("."))
 
     updated_paths: list[str] = []

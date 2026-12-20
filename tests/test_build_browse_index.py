@@ -887,7 +887,7 @@ def test_browse_shows_year_with_only_a_reading_post(tmp_path: Path):
     assert "⚡" in (root / "Posts 2026" / "index.html").read_text()
 
 
-def test_browse_hides_reading_pdfs_and_done_pdfs(tmp_path: Path):
+def test_browse_shows_reading_pdfs_and_done_pdfs_with_status(tmp_path: Path):
     base = tmp_path / "base"
     pdfs = base / "Pdfs" / "Pdfs 2026"
     pdfs.mkdir(parents=True)
@@ -897,13 +897,24 @@ def test_browse_hides_reading_pdfs_and_done_pdfs(tmp_path: Path):
     site_state.set_reading_path(base, "Pdfs/Pdfs 2026/reading.pdf")
     site_state.set_done_path(base, "Pdfs/Pdfs 2026/done.pdf")
 
-    build_browse_index.build_browse_site(base)
-    year_page = base / "_site" / "browse" / "pdfs" / "Pdfs 2026" / "index.html"
-    html = year_page.read_text(encoding="utf-8")
+    # A year containing only staged PDFs must also remain visible.
+    staged_year = base / "Pdfs" / "Pdfs 2025"
+    staged_year.mkdir()
+    (staged_year / "done-only.pdf").touch()
+    site_state.set_done_path(base, "Pdfs/Pdfs 2025/done-only.pdf")
 
-    assert "reading.pdf" not in html
-    assert "done.pdf" not in html
-    assert "other.pdf" in html
+    counts = build_browse_index.build_browse_site(base)
+    root = base / "_site" / "browse" / "pdfs"
+    assert counts["pdfs"] == 4
+    assert "Pdfs 2026/</a> <span class='dg-count'>(3)</span>" in (root / "index.html").read_text()
+    assert "Pdfs 2025/</a> <span class='dg-count'>(1)</span>" in (root / "index.html").read_text()
+    year_page = base / "_site" / "browse" / "pdfs" / "Pdfs 2026" / "index.html"
+    from bs4 import BeautifulSoup
+    page = BeautifulSoup(year_page.read_text(encoding="utf-8"), "html.parser")
+
+    assert page.find("a", string="reading.pdf").parent.select_one(".dg-reading").get_text() == "⚡"
+    assert page.find("a", string="done.pdf").parent.select_one(".dg-done").get_text() == "✅"
+    assert not page.find("a", string="other.pdf").parent.select(".dg-reading, .dg-done")
 
 
 def test_tweets_listing_hides_secondary_title_text(tmp_path: Path):

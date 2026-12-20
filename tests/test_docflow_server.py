@@ -2107,3 +2107,33 @@ def test_api_to_reading_from_done_rebuilds_posts_browse_reading_and_done(tmp_pat
     assert result["stage"] == "reading"
     assert result["changed"] is True
     assert calls == ["browse", "reading", "done"]
+
+
+def test_pdf_browse_updates_status_after_each_stage_transition(tmp_path: Path):
+    from bs4 import BeautifulSoup
+
+    base = tmp_path / "base"
+    pdfs = base / "Pdfs" / "Pdfs 2026"
+    pdfs.mkdir(parents=True)
+    pdf = pdfs / "doc.pdf"
+    pdf.write_bytes(b"%PDF-1.4\n")
+    rel_path = "Pdfs/Pdfs 2026/doc.pdf"
+    original_mtime = pdf.stat().st_mtime_ns
+    app = docflow_server.DocflowApp(base)
+    app.rebuild()
+    page = base / "_site" / "browse" / "pdfs" / "Pdfs 2026" / "index.html"
+    root = page.parent.parent / "index.html"
+
+    for transition, expected_emoji in (
+        (app.api_to_reading, "⚡"),
+        (app.api_to_done, "✅"),
+        (app.api_reopen, "⚡"),
+        (app.api_to_browse, None),
+    ):
+        assert transition(rel_path)["changed"] is True
+        soup = BeautifulSoup(page.read_text(), "html.parser")
+        link = soup.find("a", string="doc.pdf")
+        badges = link.parent.select(".dg-reading, .dg-done")
+        assert [badge.get_text() for badge in badges] == ([expected_emoji] if expected_emoji else [])
+        assert "Pdfs 2026/</a> <span class='dg-count'>(1)</span>" in root.read_text()
+        assert pdf.stat().st_mtime_ns == original_mtime
