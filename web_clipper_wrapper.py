@@ -458,7 +458,9 @@ def clean_html_for_markdown(
     for img in soup.find_all("img"):
         src = img.get("src") or ""
         if remove_data_images and src.startswith("data:image"):
-            img.decompose()
+            # Malformed HTML can nest the rest of the article inside an img.
+            # Remove the placeholder tag while retaining those descendants.
+            img.unwrap()
             removed += 1
     if remove_data_images:
         # Publishers use inline one-pixel images as provisional video posters.

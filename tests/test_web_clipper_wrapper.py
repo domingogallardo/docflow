@@ -127,6 +127,17 @@ def test_read_urls_from_file_extracts_and_dedupes(tmp_path: Path):
     ]
 
 
+def test_inline_placeholder_preserves_nested_article(monkeypatch):
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup('<img src="data:image/png;base64,abc"><article>Body<img src="photo.jpg"></article>', "html.parser")
+    soup.img.append(soup.article.extract())
+    monkeypatch.setattr("web_clipper_wrapper.BeautifulSoup", lambda *args: soup)
+    cleaned, removed = clean_html_for_markdown("")
+    assert removed == 1
+    assert "Body" in cleaned and "photo.jpg" in cleaned
+
+
 def test_clean_html_removes_data_images_but_keeps_remote_images():
     html = """
     <article>
