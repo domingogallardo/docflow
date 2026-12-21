@@ -4,7 +4,15 @@ Docflow collects articles, X threads, podcast clips, Markdown notes, PDFs and
 images in a local library. Search the intranet, save items to **Reading**,
 highlight passages and pick up where you left off.
 
-![Docflow processes incoming documents for the local intranet. Snipd Official syncs clips to Obsidian, and the daily job archives them in Podcasts by download date.](docs/images/docflow-architecture.webp)
+![Docflow processes incoming documents for the local intranet and archives Snipd clips daily via Obsidian. Each Monday at 03:00, Terra shortlists up to 200 posts from a weighted sample of 50 X accounts, Sol ranks 50, and Playwright verifies the Likes.](docs/images/docflow-architecture.webp)
+
+### Weekly X review
+
+Every Monday at 03:00 Madrid time, a macOS LaunchAgent starts the review of
+the previous week. Python filters the weighted sample locally. GPT-6.1 Terra
+shortlists up to 200 posts, then GPT-6.2 Sol ranks 50 and writes Spanish
+summaries. Playwright verifies each Like on X, targeting the last post in a
+same-author thread. The regular Docflow import archives the liked posts later.
 
 ### How podcast clips reach Browse
 
