@@ -291,7 +291,7 @@ class DocumentProcessor:
             likes_url=cfg.TWEET_LIKES_URL,
             max_tweets=cfg.TWEET_LIKES_MAX,
             stop_at_url=last_processed,
-            headless=True,
+            headless=False,
         )
         return items, stop_found, total_articles
 
@@ -309,7 +309,7 @@ class DocumentProcessor:
             posts_url=cfg.TWEET_POSTS_URL,
             max_tweets=cfg.TWEET_POSTS_MAX,
             stop_at_url=last_processed,
-            headless=True,
+            headless=False,
         )
         return items, stop_found, total_articles
 
@@ -328,7 +328,7 @@ class DocumentProcessor:
             replies_url=replies_url,
             max_tweets=cfg.TWEET_REPLIES_MAX,
             stop_at_url=last_processed,
-            headless=True,
+            headless=False,
         )
         return items, stop_found, total_articles
 
@@ -845,7 +845,15 @@ class DocumentProcessor:
         tweet_markdown = self._merge_paths(self._list_tweet_markdown(), generated)
         moved = self._process_tweet_markdown_subset(tweet_markdown, log_empty=log_empty_conversion)
         from utils.weekly_tweet_consolidation import consolidate_latest_week
-        consolidate_latest_week(self.base_dir)
+        complete = consolidate_latest_week(self.base_dir)
+        if complete is False and not retry_only:
+            # The manifest just queued selected posts missing from the timeline.
+            print("Retrying missing weekly tweets from saved URLs")
+            recovered = self.process_tweet_urls(retry_only=True)
+            moved.extend(self._process_tweet_markdown_subset(recovered, log_empty=False))
+            complete = consolidate_latest_week(self.base_dir)
+        if complete is False:
+            print("Warning: weekly archive incomplete. Missing tweets remain queued.")
         return moved
 
     def process_targets(

@@ -139,7 +139,9 @@ metadata, never by download date or mentions in the body. Partial batches are
 reserved even if X has not confirmed every Like; Like status does not determine
 membership or whether an already downloaded file can be consolidated. Missing
 selected captures are added to the normal tweet retry queue, including when the
-tweet never appeared in recent Likes. Batches resume on subsequent pipeline runs. Once all 50
+tweet never appeared in recent Likes. A normal run processes the retry queue once more
+using saved URLs without scanning timelines again, then checks the manifest again.
+Any remaining gaps are logged and queued for the next run. Once all 50
 selected IDs are represented, the existing consolidation renderer produces
 `Tweets semana <WEEK>.md` and `.html` in the saved editorial order. A shared
 downloaded thread appears once;
@@ -151,7 +153,7 @@ keeps the existing publication date and is stored separately from the filename.
 
 To retry the saved liked-tweet queue without scanning X timelines, run
 `bash bin/docflow.sh tweets --retry-only`. This uses the shared ingestion lock and
-runs the weekly consolidation after archiving the recovered tweets. Authenticated
+runs the weekly consolidation after archiving the recovered tweets. Timeline scans and authenticated
 tweet downloads use a visible Chromium window. A login wall, CAPTCHA or rejected
 session stops the run and leaves the remaining URLs queued.
 

@@ -491,7 +491,7 @@ def test_process_tweets_pipeline_resumes_weekly_batch_after_conversion(tmp_path,
     monkeypatch.setattr(processor, "process_tweet_urls", lambda: [])
     monkeypatch.setattr(processor, "_process_tweet_markdown_subset", lambda files, **kw: events.append("converted") or [])
     monkeypatch.setattr("utils.weekly_tweet_consolidation.consolidate_latest_week",
-                        lambda base: events.append(("weekly", base)))
+                        lambda base: events.append(("weekly", base)) or True)
     processor.process_tweets_pipeline()
     assert events == ["converted", ("weekly", tmp_path)]
 
@@ -703,3 +703,21 @@ def test_process_tweet_urls_skips_replies_already_processed_as_posts(tmp_path, m
 
     assert created == []
     mocked.assert_not_called()
+
+
+def test_weekly_missing_urls_recovered_in_same_run(tmp_path, monkeypatch):
+    processor, incoming = prepare_processor(tmp_path)
+    recovered = incoming / "Tweet - recovered.md"
+    calls = []
+
+    def fetch(*, retry_only=False):
+        calls.append(retry_only)
+        return [recovered] if retry_only else []
+
+    results = iter([False, True])
+    monkeypatch.setattr(processor, "process_tweet_urls", fetch)
+    monkeypatch.setattr(processor, "_process_tweet_markdown_subset", lambda files, **kw: list(files))
+    monkeypatch.setattr("utils.weekly_tweet_consolidation.consolidate_latest_week",
+                        lambda base: next(results))
+    assert processor.process_tweets_pipeline() == [recovered]
+    assert calls == [False, True]

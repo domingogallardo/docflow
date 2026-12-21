@@ -178,10 +178,11 @@ def consolidate_week(state_path: Path, base_dir: Path, *, dry_run: bool = False)
     return not missing
 
 
-def consolidate_latest_week(base_dir: Path) -> None:
+def consolidate_latest_week(base_dir: Path) -> bool:
     """Reserve and resume the latest selection independently of X Like results."""
     states = sorted((base_dir / "state" / "x_weekly").glob("????-W??.json"))
     if states:
         state = json.loads(states[-1].read_text())
         if len([c for c in state.get("candidates", []) if c.get("selected")]) == SELECTION_SIZE:
-            consolidate_week(states[-1], base_dir)
+            return consolidate_week(states[-1], base_dir)
+    return True

@@ -143,14 +143,14 @@ def test_failed_like_does_not_block_weekly_reservation_or_downloaded_batch(corpu
     state.write_text(json.dumps(payload))
     original_state = state.read_bytes()
     first, _ = _tweet(folder, "confirmed", "1")
-    weekly.consolidate_latest_week(base)
+    assert weekly.consolidate_latest_week(base) is False
     assert "tweet_weekly_week: 2026-W40" in first.read_text()
     assert daily._collect_daily_source_markdown(folder, "2026-10-05") == []
     manifest_path = state.with_name("2026-W40-downloads.json")
     assert json.loads(manifest_path.read_text())["missing_ids"] == ["2"]
     assert (base / "Incoming/tweets_failed.txt").read_text().splitlines() == ["https://x.com/author/status/20"]
     _tweet(folder, "downloaded despite uncertain Like", "20")
-    weekly.consolidate_latest_week(base)
+    assert weekly.consolidate_latest_week(base) is True
     assert (folder / "Tweets semana 2026-W40.html").exists()
     assert json.loads(manifest_path.read_text())["status"] == "complete"
     assert state.read_bytes() == original_state
