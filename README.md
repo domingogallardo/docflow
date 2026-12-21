@@ -8,9 +8,10 @@ control.
 | If you want to… | Start here |
 | --- | --- |
 | Run a personal library on your Mac | [Install Docflow](#run-docflow-on-macos) · [Download ZIP](https://github.com/domingogallardo/docflow/archive/refs/heads/main.zip) |
+| Connect an AI assistant | [Use the local MCP server](#use-the-local-mcp-server) |
 | Use a piece of Docflow in your own project | [Standalone Python recipes](#reuse-components) |
 
-![Docflow moves incoming files into a local library. A daily job imports Snipd clips from Obsidian. A weekly job selects 50 posts on X and verifies the Likes.](docs/images/docflow-architecture.webp)
+![Docflow moves incoming files into a local library. An assistant can save, search and read via five local MCP tools. A daily job imports Snipd clips from Obsidian. A weekly job selects 50 posts on X and verifies the Likes.](docs/images/docflow-architecture.webp)
 
 ## From a saved link to a finished article
 
@@ -56,6 +57,53 @@ python utils/docflow_server.py --base-dir "$DOCFLOW_BASE_DIR" --port 8080
 Open [localhost:8080](http://localhost:8080), choose **Browse → Posts**
 and open **Hello**. Press Ctrl+C to stop the server. For a permanent library,
 [configure a persistent folder and choose your import sources](docs/imports.md).
+
+## Use the local MCP server
+
+Connect an assistant to your library through the Model Context Protocol
+(MCP). The client launches [Docflow’s Python server](docflow_mcp.py) on your
+Mac and communicates over standard input and output (`stdio`).
+
+| Ask your assistant | Tool |
+| --- | --- |
+| “Save this article and add it to Reading.” | `guardar_articulo` with `leyendo=true` |
+| “Archive this PDF as Urban mobility.” | `guardar_pdf` |
+| “Has the file I sent from ChatGPT finished importing?” | `consultar_importacion` |
+| “Find articles, podcasts and PDFs about public transport.” | `buscar_articulos` with `tipo="todos"` |
+| “Read the first article you found and summarize its argument.” | `leer_articulo` |
+
+### Connect a client
+
+First [configure the library](docs/imports.md#configure-the-library).
+Set `PYTHON_BIN` in `~/.docflow_env` to the absolute path of the **main**
+Docflow interpreter. Search and reading also require
+`DOCFLOW_TAILSCALE_BASE_URL` set to your library’s private HTTPS origin.
+For private ChatGPT files, set up the [import receiver](docs/library-import.md).
+
+Install the MCP server in its own environment from the repository root.
+
+```bash
+python3 -m venv .venv-mcp
+.venv-mcp/bin/python -m pip install -r requirements-mcp.txt
+```
+
+For clients that use `mcpServers`, merge this entry into the client configuration.
+Replace both occurrences of `/path/to/docflow` with the absolute checkout path.
+
+```json
+{
+  "mcpServers": {
+    "docflow": {
+      "command": "/path/to/docflow/.venv-mcp/bin/python",
+      "args": ["/path/to/docflow/docflow_mcp.py"]
+    }
+  }
+}
+```
+
+Reconnect the client and check that all five tools appear. Try searching for
+a title you know before saving a new document. The two save tools write to
+your library. [Tool arguments, search filters and import status](docs/imports.md#direct-imports-and-mcp-tools)
 
 ## Reuse components
 
