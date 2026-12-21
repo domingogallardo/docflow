@@ -100,13 +100,13 @@ def test_review_pool_cli_pages_sampled_tweets_without_writing_state(tmp_path, mo
     assert weekly.main() == 0
     assert capsys.readouterr().out.splitlines() == [
         "2026-W33: candidates 1-2 of 50 (* truncated)",
-        "", "@alpha", "2 Full quoted text", "", "@Zoo", "0 Post 0",
+        "", "@alpha", "R1 Full quoted text", "", "@Zoo", "R2 Post 0",
     ]
 
     sys.argv.extend(["--offset", "3"])
     assert weekly.main() == 0
     assert capsys.readouterr().out.splitlines() == [
-        "2026-W33: candidates 4-5 of 50 (* truncated)", "", "@Zoo", "3* Post 3", "4 Post 4",
+        "2026-W33: candidates 4-5 of 50 (* truncated)", "", "@Zoo", "R4* Post 3", "R5 Post 4",
     ]
 
     assert state_path.read_bytes() == before
@@ -546,6 +546,12 @@ class _LikeLocator:
 
 
 class _LikePage:
+    def wait_for_load_state(self, state, timeout):
+        assert state == "load"
+
+    def wait_for_timeout(self, milliseconds):
+        assert milliseconds > 0
+
     def __init__(self, *, missing=False, fail_confirmation=False, challenge=False):
         self.missing, self.fail_confirmation = missing, fail_confirmation
         self.challenge = challenge
@@ -730,3 +736,72 @@ def test_valid_thread_detail_resolves_before_clicking(tmp_path, monkeypatch):
     assert weekly._perform_like_attempt(session, candidate) == 'liked'
     assert candidate['like_target_id'] == '100'
     assert page.clicks == 1
+
+
+def test_negative_filter_and_short_id_round_trip(tmp_path):
+    texts = ["OK", "Subscribe to unlock", "From example.org", "From example.org"]
+    texts += [f"An original post about topic {i}" for i in range(50)]
+    candidates = [
+        dict(id=str(i), source_handle="@example", sampled_for_review=True,
+             text=f"Name\n@example\n7h\n{text}\n3\n15\n2K")
+        for i, text in enumerate(texts)
+    ]
+    state = dict(candidates=candidates, review_pool_ready=True)
+    rows = weekly._review_rows(state)
+    assert len(rows) == 51
+    assert weekly._review_text(rows["R1"]) == "From example.org"
+    assert len(weekly._review_rows(state, full=True)) == 54
+    path = tmp_path / "week.json"
+    plan = tmp_path / "plan.json"
+    weekly._write_state(path, state)
+    plan.write_text(json.dumps([dict(id=f"R{i}", summary="Summary", topic="Topic")
+                                for i in range(2, 52)]))
+    weekly.apply_selection(path, plan)
+    assert [c["id"] for c in weekly._selected(weekly._read_state(path))] == [
+        str(i) for i in range(4, 54)
+    ]
+
+
+def test_embedded_thread_accepts_javascript_hex_escape():
+    import json
+    tweet = {"__typename": "Tweet", "rest_id": "123", "legacy": {"full_text": "x < 1"}}
+    payload = {"threaded_conversation_with_injections_v2": [tweet]}
+    encoded = json.dumps(json.dumps(payload)).replace("<", r"\x3C")
+    html = f"<script>var data = {encoded}</script>"
+    assert weekly._embedded_thread_detail(html, "123") == payload
+
+
+def test_prescreen_recovers_without_rescoring(tmp_path, monkeypatch):
+    import openai
+
+    path = tmp_path / "week.json"
+    weekly._write_state(path, {
+        "week": "2026-W51", "collection": {"status": "complete"},
+        "review_pool_ready": True,
+        "candidates": [
+            dict(id=str(i), source_handle="@example", sampled_for_review=True,
+                 text=f"An original post about topic {i}")
+            for i in range(220)
+        ],
+    })
+    monkeypatch.setattr(openai, "OpenAI", lambda **kwargs: object())
+    calls = []
+
+    def score(client, group):
+        calls.append(set(group))
+        if len(calls) == 2:
+            raise TimeoutError
+        return {key: 90 for key in group}
+
+    monkeypatch.setattr(weekly, "_score_batch", score)
+    with pytest.raises(TimeoutError):
+        weekly.prescreen(path)
+    with pytest.raises(RuntimeError, match="Resume prescreen"):
+        weekly._review_rows(weekly._read_state(path))
+    weekly.prescreen(path)
+    weekly.prescreen(path)
+    assert len(calls) == 5
+    assert calls[1] == calls[2]
+    rows = weekly._review_rows(weekly._read_state(path))
+    assert len(rows) == 200
+    assert all(int(key[1:]) == int(c["id"]) + 1 for key, c in rows.items())

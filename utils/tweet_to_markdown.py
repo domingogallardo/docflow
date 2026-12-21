@@ -2004,7 +2004,9 @@ def _embedded_thread_detail(html: str, tweet_id: str) -> dict | None:
         if "threaded_conversation_with_injections_v2" not in source:
             continue
         for match in re.finditer(r'"(?=\{\\")(?:[^"\\]|\\.)*"', source):
-            encoded = match.group()
+            # X serializes inline JavaScript strings with hex escapes for HTML.
+            encoded = re.sub(r'(\\\\)|\\x([0-9a-fA-F]{2})',
+                             lambda m: m[1] or '\\u00' + m[2], match.group())
             if "threaded_conversation_with_injections_v2" not in encoded:
                 continue
             with suppress(ValueError):

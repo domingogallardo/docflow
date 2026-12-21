@@ -457,13 +457,30 @@ The fixed-corpus weekly X review uses a re-entrant state file under
 liking are separate commands:
 
 ```bash
+# Scheduled entry point (Monday 03:00 local time, com.domingo.docflow.x-weekly)
+bin/docflow_x_weekly.sh
+
+# Individual stages for manual operation
 python utils/x_weekly_review.py plan --start 2026-08-10
 python utils/x_weekly_review.py collect --start 2026-08-10
+python utils/x_weekly_review.py prescreen /path/to/2026-W33.json
 python utils/x_weekly_review.py review-pool /path/to/2026-W33.json --offset 0 --limit 80
 python utils/x_weekly_review.py select /path/to/2026-W33.json /path/to/selection.json
 python utils/x_weekly_review.py apply /path/to/2026-W33.json
 python utils/x_weekly_review.py status /path/to/2026-W33.json
 ```
+
+The scheduled script loads `~/.docflow_env` and uses `python3` by default.
+Set `PYTHON_BIN` in that file to select the interpreter with Docflow's
+dependencies, for example `export PYTHON_BIN="$HOME/.venvs/docflow/bin/python"`.
+Use an absolute path for launchd, which may have a different PATH.
+
+The weekly run uses GPT-6.1 Terra to shortlist up to 200 posts and GPT-6.2
+Sol to rank the final 50 and write Spanish summaries. Both prompts reflect
+the author's reading interests and serve as working examples. To tailor the
+topics and editorial criteria, edit `SCREEN_PROMPT` and `EDITOR_PROMPT` in
+[`utils/x_weekly_review.py`](utils/x_weekly_review.py) before starting a new week.
+Keep the ID and output format requirements in both prompts.
 
 The private corpus is read from `BASE_DIR/state/x_weekly/corpus.json`. It must
 contain exactly 50 objects with `handle` and an integer `weight` from 1 to 100;
@@ -473,8 +490,17 @@ the file stays outside the repository.
 `TWEET_LIKES_STATE`. Run them from a logged-in macOS desktop session.
 
 `review-pool` reads a completed checkpoint and prints only sampled candidates
-grouped by author. Each row includes the tweet ID for the selection JSON, an
-asterisk when the text is truncated, and the captured text. Advance `--offset`
+grouped by author. The local filter removes duplicate text, selected promotional
+and locked posts, and posts under five words without a recognized link.
+If fewer than 50 remain, it uses the whole sample. Before selection, prescreen sends compact posts and author handles to
+GPT-6.1 Terra with low reasoning effort in batches of 70 using OPENAI_API_KEY.
+It saves scores after each batch and keeps up to 200 posts. Rerun prescreen
+to resume. Samples of at most 200 local rows skip API calls. Short IDs
+(R1, R2, ...) refer to the local rows and may have gaps after screening. Copy these strings into the selection JSON
+for that same completed week. Keep the checkpoint fixed between review and
+selection. The select command resolves them to X IDs before recording the
+ranking. Use `--full` for the entire sample with real X IDs. Each row includes
+the captured text and an asterisk if truncated. Advance `--offset`
 by the number of rows returned to read the next page. The command leaves the
 checkpoint untouched and rejects a failed collection or a pool below 50.
 
