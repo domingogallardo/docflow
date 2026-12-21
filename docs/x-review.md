@@ -150,6 +150,8 @@ files are excluded from daily consolidation. Other tweets keep the daily flow.
 New X articles and external articles from selected tweets or their captured
 threads receive 🐦 in the display title when archived in Posts. The prefix
 keeps the existing publication date and is stored separately from the filename.
+Both `tweets` and `tweets --retry-only` also archive queued weekly links in Posts
+with 🐦 in the title. Unrelated links stay queued for the normal URL import.
 
 To retry the saved liked-tweet queue without scanning X timelines, run
 `bash bin/docflow.sh tweets --retry-only`. This uses the shared ingestion lock and

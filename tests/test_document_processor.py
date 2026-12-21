@@ -150,6 +150,7 @@ def test_process_all_runs_tweets_before_urls(tmp_path):
 
     processor.register_all_files = lambda: None
 
+    processor.process_weekly_articles = lambda: calls.append("weekly articles")
     assert processor.process_all() is True
     assert calls[:2] == ["tweets", "urls"]
 

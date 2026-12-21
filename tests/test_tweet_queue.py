@@ -196,9 +196,14 @@ def test_weekly_thread_link_keeps_its_source_on_retry_and_marks_post(tmp_path, m
     )
     monkeypatch.setattr("pipeline_manager.fetch_tweet_thread_markdown", lambda *args, **kwargs: (tweet, "X article.md"))
     processor.markdown_processor.title_updater.update_titles = lambda files, rename: None
-    processor.process_tweets_pipeline()
+    unrelated = "https://example.com/unrelated"
+    processor.links_file.write_text(link + "\n" + unrelated + "\n")
+    with patch("pipeline_manager.download_url_to_markdown", side_effect=RuntimeError("temporary failure")) as attempt:
+        assert processor.process_targets(["tweets"])
+    assert attempt.call_count == 1
     assert "<title>🐦 X article</title>" in (processor.posts_dest / "X article.html").read_text()
-    assert processor.links_file.read_text() == link + "\n"
+    assert processor.links_file.read_text() == unrelated + "\n"
+    assert link in processor.links_failed.read_text()
 
     def download(url, *, output_dir, source_x_post_url, tweet_weekly_week):
         assert url == link and source_x_post_url == source_tweet and tweet_weekly_week == "2026-W48"
@@ -208,14 +213,13 @@ def test_weekly_thread_link_keeps_its_source_on_retry_and_marks_post(tmp_path, m
         }) + "# External article\n\nArticle body.\n")
         return SimpleNamespace(output_path=path)
 
-    with patch("pipeline_manager.download_url_to_markdown", side_effect=RuntimeError("temporary failure")):
-        assert processor.process_web_urls() == []
-    processor.links_file.write_text(link + "\n")
+    processor.links_file.write_text(link + "\n" + unrelated + "\n")
     processor = DocumentProcessor(tmp_path, 2025)
     monkeypatch.setattr("pipeline_manager.download_url_to_markdown", download)
     processor.markdown_processor.title_updater.update_titles = lambda files, rename: None
     processor.markdown_processor.summary_updater.add_summary_to_file = lambda path: None
-    assert processor.process_targets(["urls", "md"])
+    assert processor.process_targets(["tweets"], retry_only=True)
+    assert processor.links_file.read_text() == unrelated + "\n"
 
     meta, _ = split_front_matter((processor.posts_dest / "External article.md").read_text())
     assert meta["title"] == "🐦 External article"

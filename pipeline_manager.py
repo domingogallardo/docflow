@@ -777,8 +777,26 @@ class DocumentProcessor:
         return ""
 
     def process_web_urls(self) -> List[Path]:
-        """Download article URLs from Incoming/links.txt as Markdown files."""
-        urls = read_urls_from_file(self.links_file)
+        """Download the full web queue for the subsequent Markdown stage."""
+        return self._download_web_urls(
+            read_urls_from_file(self.links_file),
+            self._load_tweet_article_sources(self.tweet_article_sources),
+        )
+
+    def process_weekly_articles(self) -> List[Path]:
+        """Archive only links attributed to a weekly selection, without opening X."""
+        sources = self._load_tweet_article_sources(self.tweet_article_sources)
+        urls = [
+            url for url in read_urls_from_file(self.links_file)
+            if url in sources and sources[url].week
+        ]
+        articles = self._download_web_urls(urls, sources)
+        return self.process_markdown(articles) if articles else []
+
+    def _download_web_urls(
+        self, urls: Sequence[str], tweet_article_sources: dict[str, TweetArticleSource],
+    ) -> List[Path]:
+        """Download a queue subset and retain source attribution on failure."""
         if not urls:
             print("🔗 No URLs found to download")
             return []
@@ -786,7 +804,6 @@ class DocumentProcessor:
         generated: List[Path] = []
         processed_urls: List[str] = []
         failures: List[Tuple[str, str]] = []
-        tweet_article_sources = self._load_tweet_article_sources(self.tweet_article_sources)
         saved_urls = self._saved_web_urls(urls)
 
         print(f"🔗 Processing {len(urls)} web URL(s)...")
@@ -861,7 +878,8 @@ class DocumentProcessor:
     ) -> bool:
         """Run a subset of the pipeline for the given targets."""
         try:
-            for target in targets:
+            targets = tuple(targets)
+            for index, target in enumerate(targets):
                 handler_name = TARGET_HANDLERS[target]
                 handler = getattr(self, handler_name)
                 if target == "tweets":
@@ -869,6 +887,9 @@ class DocumentProcessor:
                         handler(log_empty_conversion=log_empty_tweets, retry_only=True)
                     else:
                         handler(log_empty_conversion=log_empty_tweets)
+                    # A later URL stage already consumes the entire queue.
+                    if "urls" not in targets[index + 1:]:
+                        self.process_weekly_articles()
                 else:
                     handler()
             self.register_all_files()

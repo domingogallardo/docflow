@@ -140,7 +140,10 @@ and writes a short Spanish summary for each.
 
 **The weekly job places Likes on X.** Playwright checks each Like in the
 signed-in account. The regular import later downloads the posts and builds
-a weekly reading list in ranked order.
+a weekly reading list in ranked order. If recent Likes omit selected posts,
+the same import retries their saved URLs before finishing.
+Both `tweets` and `tweets --retry-only` also archive queued weekly links in Posts
+with 🐦 in the title. Unrelated links stay queued for the normal URL import.
 
 [Configure the account list, customize the prompts and review the commands](docs/x-review.md)
 
