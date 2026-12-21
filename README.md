@@ -135,3 +135,13 @@ source ~/.docflow_env
 python -m pip install pytest
 python -m pytest -q
 ```
+
+## License
+
+Docflow is available under the [MIT License](LICENSE). You can use, modify
+and redistribute the entire project or individual components, including in
+commercial projects. Include the copyright and license notice with copies
+or substantial portions of the software.
+
+The bundled Inter font is licensed separately under the
+[SIL Open Font License 1.1](utils/static/article-reading/inter-4.1/LICENSE.txt).
