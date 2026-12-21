@@ -1,4 +1,4 @@
-"""Read articles and search the existing Docflow intranet index for the MCP."""
+"""Read articles and search documents in the existing Docflow intranet index for the MCP."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from utils.site_paths import (
     resolve_library_path,
     resolve_raw_path,
     site_root,
+    viewer_url_for_rel_path,
 )
 from utils.site_state import list_done, list_reading
 
@@ -60,9 +61,12 @@ def markdown_path(base_dir: Path, article: Path) -> Path:
     return path
 
 
-def article_metadata(base_dir: Path, article: Path) -> dict[str, str]:
+def document_metadata(base_dir: Path, document: Path, category: str) -> dict[str, str]:
+    sidecar = document.with_suffix(".md").resolve()
+    if not sidecar.is_relative_to(library_roots(base_dir)[category].resolve()):
+        return {}
     try:
-        with markdown_path(base_dir, article).open(encoding="utf-8", errors="replace") as stream:
+        with sidecar.open(encoding="utf-8", errors="replace") as stream:
             header = stream.read(131_072)
     except (OSError, PathValidationError):
         return {}
@@ -87,9 +91,36 @@ def last_read(base_dir: Path, rel_path: str, metadata: dict[str, str]) -> str | 
     return latest[1] if latest else None
 
 
+DOCUMENT_CATEGORIES = {
+    "articulos": "posts",
+    "podcasts": "podcasts",
+    "pdf": "pdfs",
+}
+
+
+def indexed_document_path(base_dir: Path, entry: dict[str, str], origin: str) -> Path:
+    category = entry["category"]
+    if category == "posts":
+        return article_path(base_dir, entry["href"], origin)
+    href = entry["href"]
+    if category == "pdfs" and href.startswith("/pdfs/view/"):
+        href = href.replace("/pdfs/view/", "/pdfs/raw/", 1)
+    if not href.startswith(f"/{category}/raw/"):
+        raise PathValidationError("Invalid indexed document route.")
+    path = resolve_raw_path(base_dir, href)
+    suffixes = {".pdf"} if category == "pdfs" else {".html", ".htm"}
+    if path is None or path.suffix.lower() not in suffixes or not path.is_file():
+        raise PathValidationError("Invalid indexed document.")
+    return path
+
+
 def search_articles(
     base_dir: Path, origin: str, *, consulta: str, anio: int | None = None, limite: int = 10,
+    tipo: str = "articulos",
 ) -> dict[str, object]:
+    if tipo != "todos" and tipo not in DOCUMENT_CATEGORIES:
+        raise ValueError("Choose articulos, podcasts, pdf or todos.")
+    categories = set(DOCUMENT_CATEGORIES.values()) if tipo == "todos" else {DOCUMENT_CATEGORIES[tipo]}
     query = words(consulta)
     if not query:
         raise ValueError("Enter at least one word to search Docflow.")
@@ -101,7 +132,10 @@ def search_articles(
     index = json.loads((site_root(base_dir) / "search-index.json").read_text(encoding="utf-8"))
     matches: list[list[dict[str, str]]] = [[], [], []]
     for entry in index["entries"]:
-        if entry["category"] != "posts" or (anio is not None and entry["folder"] != f"Posts {anio}"):
+        category = entry["category"]
+        if category not in categories:
+            continue
+        if anio is not None and entry["folder"].casefold() != f"{category} {anio}":
             continue
         title_words = words(entry["stem"])
         if phrase in f" {' '.join(title_words)} ":
@@ -116,13 +150,14 @@ def search_articles(
     for group in matches:
         for entry in group:
             try:
-                path = article_path(base_dir, entry["href"], origin)
+                path = indexed_document_path(base_dir, entry, origin)
                 rel_path = rel_path_from_abs(base_dir, path)
             except (OSError, PathValidationError):
                 continue
             if len(results) == limite:
                 return {"resultados": results, "hay_mas": True}
-            metadata = article_metadata(base_dir, path)
+            category = entry["category"]
+            metadata = document_metadata(base_dir, path, category)
             state = "done" if rel_path in done else "reading" if rel_path in reading else "browse"
             summary = " ".join(entry["summary"].split())
             if len(summary) > 400:
@@ -132,7 +167,8 @@ def search_articles(
                 "titulo": entry["stem"], "resumen": summary or None, "estado": state,
                 "ultima_lectura": last_read(base_dir, rel_path, metadata),
                 "fecha_incorporacion": ingested[1] if ingested else None,
-                "ruta": rel_path, "url": origin + raw_url_for_rel_path(rel_path),
+                "ruta": rel_path, "url": origin + viewer_url_for_rel_path(rel_path),
+                "tipo": next(kind for kind, bucket in DOCUMENT_CATEGORIES.items() if bucket == category),
             })
     return {"resultados": results, "hay_mas": False}
 

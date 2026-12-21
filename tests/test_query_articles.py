@@ -6,7 +6,7 @@ import pytest
 
 from query_articles import read_article, search_articles
 from utils.reading_position_store import save_reading_position_for_path
-from utils.site_paths import PathValidationError, raw_url_for_rel_path
+from utils.site_paths import PathValidationError, raw_url_for_rel_path, viewer_url_for_rel_path
 from utils.site_state import set_done_path, set_reading_path
 
 
@@ -91,3 +91,41 @@ def test_read_rejects_markdown_symlink_outside_posts(tmp_path):
     sidecar.symlink_to(private)
     with pytest.raises(PathValidationError):
         read_article(tmp_path, ORIGIN, referencia=rel_path)
+
+
+def test_search_document_categories_and_pdf_viewer(tmp_path):
+    post, post_rel = entry(tmp_path, "Alicante")
+    podcast_rel = "Podcasts/Podcasts 2026/Urbanismo.html"
+    pdf_rel = "Pdfs/Pdfs 2026/Plan Alicante.pdf"
+    old_pdf_rel = "Pdfs/Pdfs 2025/Plan Alicante.pdf"
+
+    entries = [post]
+    for category, folder, rel, title, summary in (
+        ("podcasts", "Podcasts 2026", podcast_rel, "Urbanismo", "Alicante"),
+        ("pdfs", "Pdfs 2026", pdf_rel, "Plan Alicante", ""),
+        ("pdfs", "Pdfs 2025", old_pdf_rel, "Plan Alicante", ""),
+    ):
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("Document")
+        path.with_suffix(".md").write_text("---\ndocflow_ingested_at: 2026-03-01T10:00:00Z\n---\n")
+        entries.append({
+            "category": category, "folder": folder, "stem": title,
+            "href": viewer_url_for_rel_path(rel), "summary": summary,
+        })
+    write_index(tmp_path, entries)
+    set_reading_path(tmp_path, pdf_rel)
+
+    def search(tipo):
+        return search_articles(tmp_path, ORIGIN, consulta="Alicante", tipo=tipo, anio=2026)["resultados"]
+
+    assert [item["ruta"] for item in search("articulos")] == [post_rel]
+    assert [item["ruta"] for item in search("podcasts")] == [podcast_rel]
+    pdf = search("pdf")[0]
+    assert pdf["ruta"] == pdf_rel
+    assert pdf["url"] == ORIGIN + viewer_url_for_rel_path(pdf_rel)
+    assert pdf["estado"] == "reading"
+    assert pdf["fecha_incorporacion"] == "2026-03-01T10:00:00Z"
+    assert [item["tipo"] for item in search("todos")] == ["articulos", "pdf", "podcasts"]
+    with pytest.raises(ValueError, match="Choose"):
+        search("tweets")

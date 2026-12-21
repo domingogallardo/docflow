@@ -628,9 +628,10 @@ tool to put the document in Reading immediately after archival. The default is
 existing entry to Reading without creating another document. The successful
 result includes `stage: reading`.
 
-`buscar_articulos(consulta, anio=None, limite=10)` searches the Home index for
-all query words, ignoring case and accents and favoring title matches. It
-returns the title, summary excerpt, current stage, last recorded reading,
+`buscar_articulos(consulta, anio=None, limite=10, tipo="articulos")` searches the Home index for
+all query words in titles and summaries, ignoring case and accents and favoring title matches.
+Select `tipo="podcasts"`, `tipo="pdf"` or `tipo="todos"` (all three categories).
+It returns the document type, title, summary excerpt, current stage, last recorded reading,
 ingest date, and Tailscale URL. Set the HTTPS origin in
 `DOCFLOW_TAILSCALE_BASE_URL` in `~/.docflow_env`.
 `leer_articulo(referencia, desde=0)` accepts a returned route or Docflow URL
