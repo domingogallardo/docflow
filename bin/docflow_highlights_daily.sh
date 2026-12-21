@@ -12,7 +12,7 @@ if [ -f "${ENV_FILE}" ]; then
 fi
 
 # Shared lock covers processing and index rebuilds, including nested captures.
-source "${DOCFLOW_LOCK_HELPER:-/Users/domingo/Programacion/computer-ops/ops/bin/docflow_lock.sh}"
+source "$(dirname "${BASH_SOURCE[0]}")/docflow_lock.sh"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"

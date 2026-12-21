@@ -1,0 +1,8 @@
+requests
+beautifulsoup4
+markdownify
+openai>=2.3
+pillow
+markdown
+scikit-learn
+playwright>=1.55

@@ -13,14 +13,14 @@ if [ -f "${ENV_FILE}" ]; then
 fi
 
 # Shared lock covers processing and index rebuilds, including nested captures.
-source "${DOCFLOW_LOCK_HELPER:-/Users/domingo/Programacion/computer-ops/ops/bin/docflow_lock.sh}"
+source "$(dirname "${BASH_SOURCE[0]}")/docflow_lock.sh"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${REPO_DIR}"
 
 PYTHON_BIN="${PYTHON_BIN:-python3}"
-DEFAULT_INTRASITE_BASE_DIR="$(${PYTHON_BIN} - <<'PY' 2>/dev/null || true
+DEFAULT_INTRASITE_BASE_DIR="$("${PYTHON_BIN}" - <<'PY' 2>/dev/null || true
 import config as cfg
 print(cfg.BASE_DIR)
 PY
