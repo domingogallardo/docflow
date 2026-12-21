@@ -199,8 +199,8 @@ This file stores stable, reusable operational notes for future agent runs.
 - Podcast snippet ingestion matches the stable ID in `Episode link` across all
   podcast year folders. Re-exports replace the complete Markdown/HTML pair at
   the original location, preserving `docflow_id`, ingestion date and last-read
-  metadata. Snipd Official imports set both mtimes to local noon on the
-  publication date for Browse ordering. The new export is authoritative; snippets are
+  metadata. Snipd Official imports set both mtimes to the import time
+  for Browse ordering and retain the publication date in episode metadata. The new export is authoritative; snippets are
   not merged. Missing new HTML aborts replacement before changing the old pair.
 - Full transcripts are excluded from snippet matching. Different or missing
   episode IDs never authorize overwriting a filename collision.

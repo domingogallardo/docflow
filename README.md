@@ -4,7 +4,7 @@ Docflow collects articles, X threads, podcast clips, Markdown notes, PDFs and
 images in a local library. Search the intranet, save items to **Reading**,
 highlight passages and pick up where you left off.
 
-![Docflow processes incoming documents for the local intranet. Snipd Official syncs clips to Obsidian, and the daily job archives them in Podcasts by publication date.](docs/images/docflow-architecture.webp)
+![Docflow processes incoming documents for the local intranet. Snipd Official syncs clips to Obsidian, and the daily job archives them in Podcasts by download date.](docs/images/docflow-architecture.webp)
 
 ### How podcast clips reach Browse
 
@@ -12,7 +12,7 @@ Save a clip in Snipd. While the vault is open, Snipd Official syncs one note
 per episode to `Snipd/` in Obsidian. At **23:45 Madrid time**, Docflow checks
 for clips saved today or yesterday and updates the complete episode in
 **Browse → Podcasts**. If you finish an episode the next day and save another
-clip, the same entry gains the new clip and keeps its publication date.
+clip, the same entry gains the new clip and appears under the latest download date.
 
 [Set up the daily import or preview pending episodes](#daily-snipd-import)
 
@@ -217,8 +217,9 @@ External input files:
   repeated requests after a successful conversion.
 - Snip updates match the episode ID across all podcast year folders.
   Docflow keeps the original path, document identity and last-read metadata.
-  Synced Markdown and HTML files use local noon on the publication date for
-  Browse ordering. New episodes go into the publication year folder.
+  Browse orders synced episodes by their latest import date. New episodes
+  go into the folder for the import year. The original publication date
+  remains in the episode metadata.
 - Full Snipd transcript Markdown is detected by its `Episode metadata`,
   `share.snipd.com/episode/...` link, publish date, and `## Transcript`
   section. The `md` target files it under `Podcasts/Podcasts <YEAR>/` as

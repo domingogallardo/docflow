@@ -71,23 +71,17 @@ def move_podcast_files(files: list[Path], destination: Path, *, base_dir: Path) 
         content = source.read_text(encoding="utf-8")
         episode_id = snip_episode_id(content)
         meta, _ = split_front_matter(content)
-        published = None
-        folder = destination
-        if meta.get("podcast_snipd_sync_digest") and meta.get("podcast_publish_date"):
-            try:
-                published = datetime.fromisoformat(meta["podcast_publish_date"][:10]).replace(hour=12)
-                folder = library / f"Podcasts {published.year}"
-            except ValueError:
-                print(f"Invalid publication date: {source.name}")
+        downloaded = datetime.now().astimezone() if meta.get("podcast_snipd_sync_digest") else None
+        folder = library / f"Podcasts {downloaded.year}" if downloaded else destination
         target = episodes.get(episode_id) if episode_id else None
         if target is None:
             target, _ = unique_pair(folder / source.name, folder / source.with_suffix(".html").name)
         else:
             print(f"Updating existing podcast episode: {target.name}")
         pair = replace_podcast_pair(source, target, base_dir=base_dir)
-        if published:
+        if downloaded:
             for path in pair:
-                os.utime(path, (path.stat().st_atime, published.timestamp()))
+                os.utime(path, (path.stat().st_atime, downloaded.timestamp()))
         moved.extend(pair)
         if episode_id:
             episodes[episode_id] = target

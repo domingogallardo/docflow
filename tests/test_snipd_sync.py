@@ -1,6 +1,7 @@
 """Integration with the existing pipeline, using synthetic Snipd exports."""
 
 from datetime import date, datetime
+import os
 
 import pytest
 from bs4 import BeautifulSoup
@@ -67,9 +68,14 @@ def test_repeated_sync_and_growing_episode_preserve_identity(folders, monkeypatc
     doc_id = split_front_matter(md.read_text())[0]["docflow_id"]
     new.write_text(export("one", date="2026-12-14"))
     assert stage_batch(source, base, stage=True) == 0
+    for item in (md, html):
+        old_timestamp = datetime(2025, 1, 1).timestamp()
+        os.utime(item, (old_timestamp, old_timestamp))
     new.write_text(export("one", "two"))
     assert stage_batch(source, base, stage=True) == 1
     assert ingest(base, "2027") == [md, html]
+    assert all(datetime.fromtimestamp(item.stat().st_mtime).date() == date.today()
+               for item in (md, html))
     assert split_front_matter(md.read_text())[0]["docflow_id"] == doc_id
     assert "Nota two" in md.read_text()
     assert len(list((base / "Podcasts").rglob("*.md"))) == 1
@@ -153,7 +159,7 @@ def test_only_single_obsidian_episodes_are_accepted(folders):
     assert not (base / "Incoming").exists()
 
 
-def test_daily_refresh_uses_last_snip_and_publishes_in_original_year(folders, monkeypatch):
+def test_daily_refresh_uses_last_snip_and_archives_by_download_date(folders, monkeypatch):
     import config
 
     source, base = folders
@@ -167,11 +173,12 @@ def test_daily_refresh_uses_last_snip_and_publishes_in_original_year(folders, mo
     assert stage_batch(source, base, since=date(2026, 12, 14), through=date(2026, 12, 14)) == 0
     assert stage_batch(source, base, stage=True, since=date(2026, 12, 13),
                        through=date(2026, 12, 14)) == 1
-    md, html = ingest(base)
+    md, html = ingest(base, "2025")
     assert "Nota one" in md.read_text() and "Nota two" in md.read_text()
-    assert md.parent.name == "Podcasts 2025"
+    assert md.parent.name == f"Podcasts {date.today().year}"
+    assert split_front_matter(md.read_text())[0]["podcast_publish_date"] == "2025-03-01"
     for item in (md, html):
-        assert datetime.fromtimestamp(item.stat().st_mtime).date() == date(2025, 3, 1)
+        assert datetime.fromtimestamp(item.stat().st_mtime).date() == date.today()
     assert stage_batch(source, base, stage=True, since=date(2026, 12, 13),
                        through=date(2026, 12, 14)) == 0
 
